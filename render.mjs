@@ -378,15 +378,15 @@ async function youtubeToken() {
   if (!t.access_token) throw new Error(`YouTube sign-in refused (${t.error ?? res.status}): sign in again with tools/youtube-signin.mjs`)
   return t.access_token
 }
-// The video uploaded (one resumable session, sent whole), private in Test mode, then its thumbnail; its YouTube id
-async function upload(made, isPrivate) {
+// The video uploaded public (one resumable session, sent whole), then its thumbnail; its YouTube id
+async function upload(made) {
   const token = await youtubeToken(), auth = { authorization: `Bearer ${token}` }
   const size = (await stat(made.video)).size
   const start = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
     method: 'POST', headers: { ...auth, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': 'video/mp4', 'x-upload-content-length': String(size) },
     body: JSON.stringify({
       snippet: { title: made.title.slice(0, 100), description: made.description.slice(0, 4900), categoryId: '20', tags: ['NHL 94', 'NHL94', 'retro hockey', 'Sega Genesis', 'League 94'] },
-      status: { privacyStatus: isPrivate ? 'private' : 'public', selfDeclaredMadeForKids: false },
+      status: { privacyStatus: 'public', selfDeclaredMadeForKids: false },
     }),
   })
   if (!start.ok) throw new Error(`YouTube refused the upload (${start.status}): ${(await start.text()).slice(0, 200)}`)
@@ -409,9 +409,9 @@ try {
     // (not signed in — a local test run: the video is left in its folder)
     await api('finish', { id: job.id, status: 'failed', error: `Made (${clock(made.duration)}), not uploaded: the channel isn't connected here.`, ...details })
   } else {
-    const id = await upload(made, job.test_mode)
-    log(`uploaded https://www.youtube.com/watch?v=${id} (${job.test_mode ? 'private' : 'public'})`)
-    await api('finish', { id: job.id, status: job.test_mode ? 'private' : 'public', youtube_id: id, ...details })
+    const id = await upload(made)
+    log(`uploaded https://www.youtube.com/watch?v=${id}`)
+    await api('finish', { id: job.id, status: 'public', youtube_id: id, ...details })
   }
 } catch (err) {
   log('failed:', err.message)
