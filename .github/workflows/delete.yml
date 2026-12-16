@@ -1,0 +1,27 @@
+name: Delete a video
+
+# By hand only: deletes one video from the channel (a test upload), by its YouTube id
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: The YouTube video id (the part after watch?v=)
+        required: true
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          VIDEO: ${{ inputs.video }}
+        run: |
+          token=$(curl -s https://oauth2.googleapis.com/token -d client_id="$YT_CLIENT_ID" -d client_secret="$YT_CLIENT_SECRET" \
+            -d refresh_token="$YT_REFRESH_TOKEN" -d grant_type=refresh_token | python3 -c 'import sys, json; print(json.load(sys.stdin).get("access_token", ""))')
+          [ -n "$token" ] || { echo "YouTube sign-in refused"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $token" "https://www.googleapis.com/youtube/v3/videos?id=$VIDEO")
+          echo "YouTube answered $code (204: deleted)"
+          [ "$code" = 204 ]
