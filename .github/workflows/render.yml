@@ -1,7 +1,10 @@
 name: Render
 
-# Makes the next waiting video (Admin → YouTube on the site). Run by hand for now; the site starts it later.
+# Makes the next waiting video (Admin → YouTube on the site) and uploads it: every two hours (the site queues each
+# league's weekly video early Wednesday; Make Now and Retry queue one any time), or by hand.
 on:
+  schedule:
+    - cron: '20 */2 * * *'
   workflow_dispatch:
 
 concurrency: render
@@ -11,28 +14,34 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Anything to make? (a video waiting and one of the day's uploads left) — else stop before setting anything up
+      - name: Ask the site
+        id: peek
+        shell: bash
+        env:
+          RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
+        run: |
+          make=$(curl -s -X POST -H 'content-type: application/json' -H "x-render-secret: $RENDER_SECRET" -d '{"action":"peek"}' https://www.league94.com/api/youtube/render | grep -o '"make":true' || true)
+          echo "make=${make:+yes}" >> "$GITHUB_OUTPUT"
+      - if: steps.peek.outputs.make == 'yes'
+        uses: actions/checkout@v4
+      - if: steps.peek.outputs.make == 'yes'
+        uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: ffmpeg
+        if: steps.peek.outputs.make == 'yes'
         run: choco install ffmpeg -y --no-progress
       - name: Browser (draws the intro and covers)
+        if: steps.peek.outputs.make == 'yes'
         run: |
           npm ci
           npx playwright-core install chromium
-      - name: Render
+      - name: Render and upload
+        if: steps.peek.outputs.make == 'yes'
         env:
           RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: node render.mjs
-      # Until uploads are on: the video to download from the run (kept 3 days)
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: video
-          path: |
-            work/*/video.mp4
-            work/*/title.txt
-            work/*/description.txt
-          retention-days: 3
-          if-no-files-found: ignore

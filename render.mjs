@@ -374,8 +374,43 @@ async function weekly(job) {
     ].join('\n')
     await writeFile(join(dir, 'title.txt'), title)
     await writeFile(join(dir, 'description.txt'), description)
-    return { video, title, description, chapters: chapters.map(({ game_id, start }) => ({ game_id, start })), duration: Math.round(at(parts.length)) }
+    // the thumbnail: the intro with its title landed (a JPEG: YouTube takes 2 MB at most)
+    const thumb = join(dir, 'thumb.jpg')
+    await writeFile(join(dir, 'thumb.png'), await sc.shot('intro', 0, 2.8, false))
+    await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
+    return { video, thumb, title, description, chapters: chapters.map(({ game_id, start }) => ({ game_id, start })), duration: Math.round(at(parts.length)) }
   } finally { await sc.close() }
+}
+
+// YouTube: an access token from the channel's lasting permission (tools/youtube-signin.mjs kept it as secrets)
+async function youtubeToken() {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: process.env.YT_CLIENT_ID, client_secret: process.env.YT_CLIENT_SECRET, refresh_token: process.env.YT_REFRESH_TOKEN, grant_type: 'refresh_token' }),
+  })
+  const t = await res.json()
+  if (!t.access_token) throw new Error(`YouTube sign-in refused (${t.error ?? res.status}): sign in again with tools/youtube-signin.mjs`)
+  return t.access_token
+}
+// The video uploaded (one resumable session, sent whole), private in Test mode, then its thumbnail; its YouTube id
+async function upload(made, isPrivate) {
+  const token = await youtubeToken(), auth = { authorization: `Bearer ${token}` }
+  const size = (await stat(made.video)).size
+  const start = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
+    method: 'POST', headers: { ...auth, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': 'video/mp4', 'x-upload-content-length': String(size) },
+    body: JSON.stringify({
+      snippet: { title: made.title.slice(0, 100), description: made.description.slice(0, 4900), categoryId: '20', tags: ['NHL 94', 'NHL94', 'retro hockey', 'Sega Genesis', 'League 94'] },
+      status: { privacyStatus: isPrivate ? 'private' : 'public', selfDeclaredMadeForKids: false },
+    }),
+  })
+  if (!start.ok) throw new Error(`YouTube refused the upload (${start.status}): ${(await start.text()).slice(0, 200)}`)
+  const sent = await fetch(start.headers.get('location'), { method: 'PUT', headers: { ...auth, 'content-type': 'video/mp4', 'content-length': String(size) }, body: await readFile(made.video) })
+  const video = await sent.json()
+  if (!sent.ok || !video.id) throw new Error(`YouTube upload failed (${sent.status}): ${JSON.stringify(video).slice(0, 200)}`)
+  // (a thumbnail that doesn't go — the channel not allowed custom ones yet — leaves YouTube's own frame)
+  const thumb = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${video.id}`, { method: 'POST', headers: { ...auth, 'content-type': 'image/jpeg' }, body: await readFile(made.thumb) })
+  if (!thumb.ok) log(`thumbnail not set (${thumb.status})`)
+  return video.id
 }
 
 const { job } = await api('claim')
@@ -383,8 +418,15 @@ if (!job) { log('Nothing waiting.'); process.exit(0) }
 try {
   const made = await weekly(job)
   log(`made ${made.video} (${clock(made.duration)})`)
-  // (uploading comes with the channel's sign-in: until then the video is the run's to download)
-  await api('finish', { id: job.id, status: 'failed', error: `Made (${clock(made.duration)}), not uploaded: the channel isn't connected yet.`, title: made.title, chapters: made.chapters, duration: made.duration })
+  const details = { title: made.title, chapters: made.chapters, duration: made.duration }
+  if (!process.env.YT_REFRESH_TOKEN) {
+    // (not signed in — a local test run: the video is left in its folder)
+    await api('finish', { id: job.id, status: 'failed', error: `Made (${clock(made.duration)}), not uploaded: the channel isn't connected here.`, ...details })
+  } else {
+    const id = await upload(made, job.test_mode)
+    log(`uploaded https://www.youtube.com/watch?v=${id} (${job.test_mode ? 'private' : 'public'})`)
+    await api('finish', { id: job.id, status: job.test_mode ? 'private' : 'public', youtube_id: id, ...details })
+  }
 } catch (err) {
   log('failed:', err.message)
   await api('finish', { id: job.id, status: 'failed', error: err.message }).catch(() => {})
