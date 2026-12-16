@@ -356,8 +356,8 @@ async function weekly(job) {
 
     // (the user's title: "NHL 94" first, as people search it)
     const title = `NHL 94 Top Plays of the Week · ${job.league.name} · ${span}`
-    // (the user's wording: the standings link, the Discord, the site)
-    const description = [`League Standings ${job.league.standings}`, '', FOOTER].join('\n')
+    // (the user's wording: the standings link, the Discord, the site, three hashtags — YouTube shows the first three)
+    const description = [`League Standings ${job.league.standings}`, '', FOOTER, '', '#NHL94 #videogames #hockey'].join('\n')
     await writeFile(join(dir, 'title.txt'), title)
     await writeFile(join(dir, 'description.txt'), description)
     // the thumbnail: the intro with its title landed (a JPEG: YouTube takes 2 MB at most)
