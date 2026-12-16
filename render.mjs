@@ -32,6 +32,8 @@ const GAME_VOLUME = 0.25    // the game's own sound, brought down under the musi
 const TAIL = 2.5            // a goal's horn carried this long past its clip, fading out over what follows
 const X_MAX = 138           // the X cut's longest, seconds (X takes 2:20 from an account without Premium)
 const X_END = 5             // the X cut's end screen, seconds
+const X_POSTER = 0.25       // the X cut opens on the YouTube thumbnail this long: X's preview is a video's first frame
+const THUMB_AT = 2.8        // the thumbnail: the intro this far in, its title landed
 const NAMES = [[0x001, 'UP'], [0x002, 'DOWN'], [0x004, 'LEFT'], [0x008, 'RIGHT'], [0x010, 'B'], [0x020, 'C'], [0x040, 'A'], [0x080, 'START'], [0x100, 'Z'], [0x200, 'Y'], [0x400, 'X'], [0x800, 'MODE']]
 const FOOTER = `Join Discord: https://discord.gg/g5w2jD56np
 Play or watch at https://www.league94.com`
@@ -438,7 +440,7 @@ async function weekly(job) {
     // before it), then a second game per pairing and on while there's room, the end screen at 5 seconds. A pairing
     // whose play doesn't fit is left out; the first is always matchup 0, whose cover the intro ends on.
     await api('progress', { id: job.id, progress: 'X cut', pct: 100 })
-    const room = X_MAX - (await duration(parts[0])) - X_END
+    const room = X_MAX - X_POSTER - (await duration(parts[0])) - X_END
     const picks = []
     let used = 0
     for (let r = 0; r < Math.max(...job.matchups.map(m => m.plays.length)); r++)
@@ -448,7 +450,11 @@ async function weekly(job) {
         picks.push({ mi, play: m.plays[r] })
         used += HOLD + len
       }
-    const xParts = [parts[0]], xTails = []
+    // (the thumbnail's picture first, a split second: X shows a video's first frame before it plays)
+    const posterPng = join(dir, 'x-poster.png'), poster = join(dir, 'x-poster.mp4')
+    await writeFile(posterPng, await sc.shot('intro', 0, THUMB_AT, false))
+    await still(posterPng, X_POSTER, poster)
+    const xParts = [poster, parts[0]], xTails = []
     for (const [k, { mi, play }] of picks.entries()) {
       xParts.push(await hold(mi))
       const out = join(dir, `x${k}.mp4`)
@@ -470,7 +476,7 @@ async function weekly(job) {
     await writeFile(join(dir, 'description.txt'), description)
     // the thumbnail: the intro with its title landed (a JPEG: YouTube takes 2 MB at most)
     const thumb = join(dir, 'thumb.jpg')
-    await writeFile(join(dir, 'thumb.png'), await sc.shot('intro', 0, 2.8, false))
+    await writeFile(join(dir, 'thumb.png'), await sc.shot('intro', 0, THUMB_AT, false))
     await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
     return { video, xCut, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: con.tag }
   } finally { await sc.close() }
