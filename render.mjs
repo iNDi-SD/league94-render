@@ -30,7 +30,7 @@ const MUSIC_VOLUME = 0.2    // the theme under everything, on a loop: never sile
 const GAME_VOLUME = 0.25    // the game's own sound, brought down under the music (the user, 2026-12-15)
 const TAIL = 2.5            // a goal's horn carried this long past its clip, fading out over what follows
 const NAMES = [[0x001, 'UP'], [0x002, 'DOWN'], [0x004, 'LEFT'], [0x008, 'RIGHT'], [0x010, 'B'], [0x020, 'C'], [0x040, 'A'], [0x080, 'START'], [0x100, 'Z'], [0x200, 'Y'], [0x400, 'X'], [0x800, 'MODE']]
-const FOOTER = `Join the League 94 Discord: https://discord.gg/g5w2jD56np
+const FOOTER = `Join Discord: https://discord.gg/g5w2jD56np
 Play or watch at https://www.league94.com`
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
@@ -356,8 +356,8 @@ async function weekly(job) {
 
     // (the user's title: "NHL 94" first, as people search it)
     const title = `NHL 94 Top Plays of the Week · ${job.league.name} · ${span}`
-    // (the user's wording: the standings link, the Discord, the site, three hashtags — YouTube shows the first three)
-    const description = [`View Standings ${job.league.standings}`, '', FOOTER, '', '#NHL94 #videogames #hockey'].join('\n')
+    // (the user's wording: the standings link, the Discord, the site)
+    const description = [`League Standings ${job.league.standings}`, '', FOOTER].join('\n')
     await writeFile(join(dir, 'title.txt'), title)
     await writeFile(join(dir, 'description.txt'), description)
     // the thumbnail: the intro with its title landed (a JPEG: YouTube takes 2 MB at most)
