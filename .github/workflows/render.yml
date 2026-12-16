@@ -1,0 +1,38 @@
+name: Render
+
+# Makes the next waiting video (Admin → YouTube on the site). Run by hand for now; the site starts it later.
+on:
+  workflow_dispatch:
+
+concurrency: render
+
+jobs:
+  render:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: ffmpeg
+        run: choco install ffmpeg -y --no-progress
+      - name: Browser (draws the intro and covers)
+        run: |
+          npm ci
+          npx playwright-core install chromium
+      - name: Render
+        env:
+          RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
+        run: node render.mjs
+      # Until uploads are on: the video to download from the run (kept 3 days)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video
+          path: |
+            work/*/video.mp4
+            work/*/title.txt
+            work/*/description.txt
+          retention-days: 3
+          if-no-files-found: ignore

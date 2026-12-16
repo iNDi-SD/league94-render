@@ -1,0 +1,8 @@
+{
+  "name": "league94-render",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.48.2"
+  }
+}
