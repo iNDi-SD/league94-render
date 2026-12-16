@@ -25,13 +25,13 @@ const VIDEO = ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '4M', '-maxrate
 const AUDIO = ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
 const PICTURE = 'scale=1280:1120:flags=neighbor,scale=1440:1080:flags=area,pad=1920:1080:240:0:black'
 const RAW_FRAME = 1280 * 224 * 3
-const HOLD = 1.5, END_CARD = 4
+const HOLD = 1.5
 const MUSIC_VOLUME = 0.2    // the theme under everything, on a loop: never silent, the game's sound on top
 const GAME_VOLUME = 0.25    // the game's own sound, brought down under the music (the user, 2026-12-15)
 const TAIL = 2.5            // a goal's horn carried this long past its clip, fading out over what follows
 const NAMES = [[0x001, 'UP'], [0x002, 'DOWN'], [0x004, 'LEFT'], [0x008, 'RIGHT'], [0x010, 'B'], [0x020, 'C'], [0x040, 'A'], [0x080, 'START'], [0x100, 'Z'], [0x200, 'Y'], [0x400, 'X'], [0x800, 'MODE']]
 const FOOTER = `Join the League 94 Discord: https://discord.gg/g5w2jD56np
-League 94 is the home of online NHL '94 on Genesis and SNES: leagues, playoffs, stats and live games, 1994 style. Play or watch at https://www.league94.com`
+Play or watch at https://www.league94.com`
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
 
@@ -256,8 +256,8 @@ async function clip(dir, port, rom, seg, item, label, whoosh, out, { reveal, cov
 }
 
 // A still picture for some seconds, with silence
-const still = (png, seconds, out, fade) => ffmpeg(['-loop', '1', '-framerate', String(FPS), '-t', String(seconds), '-i', png, '-f', 'lavfi', '-t', String(seconds), '-i', 'anullsrc=r=48000:cl=stereo',
-  ...(fade ? ['-vf', `fade=in:d=0.5,fade=out:st=${seconds - 0.5}:d=0.5`] : []), ...VIDEO, ...AUDIO, '-shortest', out])
+const still = (png, seconds, out) => ffmpeg(['-loop', '1', '-framerate', String(FPS), '-t', String(seconds), '-i', png, '-f', 'lavfi', '-t', String(seconds), '-i', 'anullsrc=r=48000:cl=stereo',
+  ...VIDEO, ...AUDIO, '-shortest', out])
 
 // The intro: the scene page's frames straight into ffmpeg, a whoosh as the first cover slides in
 async function intro(sc, whoosh, out) {
@@ -276,7 +276,6 @@ const range = (start, end) => {
   return `${f(start, { month: 'short', day: 'numeric' })}–${f(end, start.slice(5, 7) === end.slice(5, 7) ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`
 }
 const clock = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}` }
-const final = g => `${g.away.team} ${g.away.score}–${g.home.score} ${g.home.team}${g.ot ? ' (OT)' : ''}`
 
 async function weekly(job) {
   // (a folder of its own each run: a video from an earlier run may still be open)
@@ -337,22 +336,12 @@ async function weekly(job) {
         log(`clip ${done}/${total}`)
       }
     }
-    await art(join(dir, 'end.png'), { kind: 'slate', k: job.league.name, t: 'Every Box Score', s: 'league94.com/leagues' })
-    await still(join(dir, 'end.png'), END_CARD, join(dir, 'end.mp4'), true)
-    parts.push(join(dir, 'end.mp4'))
 
-    // Chapters: each matchup from the moment its cover slides in (the first from 0:00: YouTube wants every chapter
-    // 10 s or longer, so the short intro and end card have none of their own)
+    // Where each matchup starts (from the moment its cover slides in; kept by the site for jumping to a game — the
+    // description has no timestamps, the user's call)
     const lengths = await Promise.all(parts.map(duration))
     const at = i => lengths.slice(0, i).reduce((x, y) => x + y, 0)
-    const all = job.matchups.map((m, mi) => {
-      const r = record(m)
-      return { game_id: m.plays[0].game_id, start: mi ? Math.max(0, Math.round(at(starts[mi]) - sc.lengths.in)) : 0, title: `${m.left.coach} vs ${m.right.coach} · ${r.big.replaceAll(' ', '')} ${r.sm}` }
-    })
-    // (one shorter than 10 s would make YouTube drop them all: such a matchup has no chapter of its own, it falls in
-    // the one before — every game still has its box score link)
-    const end = Math.round(at(parts.length))
-    const chapters = all.filter((ch, i) => i === 0 || ((all[i + 1]?.start ?? end) - ch.start >= 10 && ch.start - all[i - 1].start >= 10))
+    const chapters = job.matchups.map((m, mi) => ({ game_id: m.plays[0].game_id, start: mi ? Math.max(0, Math.round(at(starts[mi]) - sc.lengths.in)) : 0 }))
     await writeFile(join(dir, 'parts.txt'), parts.map(p => `file '${p.replaceAll('\\', '/')}'`).join('\n'))
     const video = join(dir, 'video.mp4')
     // Joined, then the theme looped under the whole thing and the goals' horns laid over what follows them (the
@@ -365,20 +354,17 @@ async function weekly(job) {
       `${horns}[1:a]aresample=48000,volume=${MUSIC_VOLUME}[m];[0:a][m]${tails.map((_, i) => `[h${i}]`).join('')}amix=inputs=${tails.length + 2}:duration=first:normalize=0,alimiter=limit=0.89:level=0[a]`,
       '-map', '0:v', '-map', '[a]', '-c:v', 'copy', ...AUDIO, '-movflags', '+faststart', video])
 
-    const title = `${job.league.name} Highlights · ${span}, ${job.week.end.slice(0, 4)}`
-    const description = [
-      `The week's best plays from ${job.league.name}, ${span}: every matchup's game-winning goals. NHL '94 on Genesis, played online at League 94.`, '',
-      ...chapters.map(ch => `${clock(ch.start)} ${ch.title}`), '',
-      `Standings: ${job.league.standings}`, 'Every game:', ...job.games.map(g => `${final(g)} · ${g.away.coach} vs ${g.home.coach} ${g.boxscore}`), '',
-      FOOTER, '', '#NHL94 #Genesis #RetroHockey',
-    ].join('\n')
+    // (the user's title: "NHL 94" first, as people search it)
+    const title = `NHL 94 Top Plays of the Week · ${job.league.name} · ${span}`
+    // (the user's wording: the standings link, the Discord, the site, three hashtags — YouTube shows the first three)
+    const description = [`View Standings ${job.league.standings}`, '', FOOTER, '', '#NHL94 #videogames #hockey'].join('\n')
     await writeFile(join(dir, 'title.txt'), title)
     await writeFile(join(dir, 'description.txt'), description)
     // the thumbnail: the intro with its title landed (a JPEG: YouTube takes 2 MB at most)
     const thumb = join(dir, 'thumb.jpg')
     await writeFile(join(dir, 'thumb.png'), await sc.shot('intro', 0, 2.8, false))
     await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
-    return { video, thumb, title, description, chapters: chapters.map(({ game_id, start }) => ({ game_id, start })), duration: Math.round(at(parts.length)) }
+    return { video, thumb, title, description, chapters, duration: Math.round(at(parts.length)) }
   } finally { await sc.close() }
 }
 
