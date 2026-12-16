@@ -30,6 +30,8 @@ const HOLD = 1.5
 const MUSIC_VOLUME = 0.2    // the theme under everything, on a loop: never silent, the game's sound on top
 const GAME_VOLUME = 0.25    // the game's own sound, brought down under the music (the user, 2026-12-15)
 const TAIL = 2.5            // a goal's horn carried this long past its clip, fading out over what follows
+const X_MAX = 138           // the X cut's longest, seconds (X takes 2:20 from an account without Premium)
+const X_END = 5             // the X cut's end screen, seconds
 const NAMES = [[0x001, 'UP'], [0x002, 'DOWN'], [0x004, 'LEFT'], [0x008, 'RIGHT'], [0x010, 'B'], [0x020, 'C'], [0x040, 'A'], [0x080, 'START'], [0x100, 'Z'], [0x200, 'Y'], [0x400, 'X'], [0x800, 'MODE']]
 const FOOTER = `Join Discord: https://discord.gg/g5w2jD56np
 Play or watch at https://www.league94.com`
@@ -311,13 +313,13 @@ async function intro(sc, whoosh, out) {
 // The end screen (mockups/youtube-outro.html, B): the wall flying back in over the last clip's final frame, the
 // site's name landing, held, then a fade to black; a whoosh as the wall closes. Only its moves are drawn frame by frame:
 // the rest is their last frame again.
-async function endScreen(sc, last, whoosh, dir, out) {
-  const lastFrame = join(dir, 'last.png')
+async function endScreen(sc, last, whoosh, out, seconds = sc.lengths.end) {
+  const lastFrame = `${out}.last.png`
   await ffmpeg(['-sseof', '-0.1', '-i', last, '-frames:v', '1', '-update', '1', lastFrame])
-  const n = Math.round(sc.lengths.end * FPS), moving = Math.round(sc.lengths.endMoves * FPS)
+  const n = Math.round(seconds * FPS), moving = Math.round(sc.lengths.endMoves * FPS)
   const { p, done } = run(FFMPEG, ['-loglevel', 'error', '-y', '-loop', '1', '-framerate', String(FPS), '-i', lastFrame,
     '-reinit_filter', '0', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(FPS), '-i', '-', '-i', whoosh,
-    '-filter_complex', `[0:v]scale=1920:1080,format=rgba[bg];[bg][1:v]overlay=0:0:shortest=1,fade=t=out:st=${sc.lengths.end - 1}:d=1[v];[2:a]apad[a]`,
+    '-filter_complex', `[0:v]scale=1920:1080,format=rgba[bg];[bg][1:v]overlay=0:0:shortest=1,fade=t=out:st=${seconds - 1}:d=1[v];[2:a]apad[a]`,
     '-map', '[v]', '-map', '[a]', '-t', String(n / FPS), ...VIDEO, ...AUDIO, out], { stdin: true })
   let frame
   for (let f = 0; f < n; f++) {
@@ -326,6 +328,23 @@ async function endScreen(sc, last, whoosh, dir, out) {
   }
   p.stdin.end()
   await done
+}
+
+// The parts joined, then the theme looped under the whole thing (fading out over the last 3 seconds) and the goals'
+// horns laid over what follows them (the picture copied as it is, only the sound made again). → the file, and `at`:
+// where part i starts, in seconds
+async function finishVideo(dir, name, parts, tails) {
+  const lengths = await Promise.all(parts.map(duration))
+  const at = i => lengths.slice(0, i).reduce((x, y) => x + y, 0)
+  const list = join(dir, `${name}-parts.txt`), joined = join(dir, `${name}-joined.mp4`), file = join(dir, `${name}.mp4`)
+  await writeFile(list, parts.map(p => `file '${p.replaceAll('\\', '/')}'`).join('\n'))
+  await ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', joined])
+  const horns = tails.map((t, i) => `[${i + 2}:a]volume=${GAME_VOLUME},adelay=${Math.round(at(t.after) * 1000)}:all=1[h${i}];`).join('')
+  await ffmpeg(['-i', joined, '-stream_loop', '-1', '-i', join(dir, 'music.mp3'), ...tails.flatMap(t => ['-i', t.file]), '-filter_complex',
+    // (a limiter last: a whoosh, a goal's roar and the music together would clip)
+    `${horns}[1:a]aresample=48000,volume=${MUSIC_VOLUME},afade=t=out:st=${(at(parts.length) - 3).toFixed(2)}:d=3[m];[0:a][m]${tails.map((_, i) => `[h${i}]`).join('')}amix=inputs=${tails.length + 2}:duration=first:normalize=0,alimiter=limit=0.89:level=0[a]`,
+    '-map', '0:v', '-map', '[a]', '-c:v', 'copy', ...AUDIO, '-movflags', '+faststart', file])
+  return { file, at }
 }
 
 const range = (start, end) => {
@@ -372,49 +391,76 @@ async function weekly(job) {
     const parts = [join(dir, 'intro.mp4')], starts = []   // starts: each matchup's first part (its cover's hold)
     const tails = []                                      // goals' horns running on: { file, after: the parts before it }
     const segs = {}                                       // each game's clips, read once
+    // each matchup's cover: held (a still part), sliding out over its first clip, sliding in over the clip before
+    const covers = {}, cover = (scene, mi) => covers[`${scene}${mi}`] ??= overlay(sc, scene, mi, join(dir, `m${mi}-${scene}`))
+    const holds = {}, hold = mi => holds[mi] ??= (async () => {
+      const png = join(dir, `m${mi}-hold.png`), part = join(dir, `m${mi}-hold.mp4`)
+      await writeFile(png, await sc.shot('hold', mi, 0, false))
+      await still(png, HOLD, part)
+      return part
+    })()
+    // a play's clip, its label in the corner (just what the play is: the reel's title before its period and time)
+    const playClip = async (mi, play, out, { reveal, next }) => {
+      segs[play.game_id] ??= readHighlights(await readFile(join(dir, `${play.game_id}.bin`)))
+      const label = join(dir, 'label.png')
+      await art(label, { kind: 'label', t: play.title.split(' · ')[0] })
+      return clip(dir, con, port, rom, segs[play.game_id][play.clip], play, label, whoosh, out, {
+        reveal: reveal ? { frames: await cover('out', mi) } : null,
+        cover: next != null ? { frames: await cover('in', next), length: sc.lengths.in } : null,
+      })
+    }
+
     await intro(sc, whoosh, parts[0])
+    const clipLength = {}                                 // each play's clip, in seconds (the X cut's budget)
     for (const [mi, m] of job.matchups.entries()) {
-      const hold = join(dir, `m${mi}-hold.png`), holdPart = join(dir, `m${mi}-hold.mp4`)
-      await writeFile(hold, await sc.shot('hold', mi, 0, false))
-      await still(hold, HOLD, holdPart)
       starts.push(parts.length)
-      parts.push(holdPart)
-      const reveal = { frames: await overlay(sc, 'out', mi, join(dir, `m${mi}-out`)) }
-      const next = job.matchups[mi + 1] && { frames: await overlay(sc, 'in', mi + 1, join(dir, `m${mi + 1}-in`)), length: sc.lengths.in }
+      parts.push(await hold(mi))
       for (const [ci, play] of m.plays.entries()) {
         done++
         await api('progress', { id: job.id, progress: `Clip ${done} of ${total}`, pct: Math.round(done / total * 100) })
-        segs[play.game_id] ??= readHighlights(await readFile(join(dir, `${play.game_id}.bin`)))
-        const label = join(dir, 'label.png'), out = join(dir, `m${mi}-c${ci}.mp4`)
-        // (the label is just what the play is: the reel's title before its period and time, no player)
-        await art(label, { kind: 'label', t: play.title.split(' · ')[0] })
-        const tail = await clip(dir, con, port, rom, segs[play.game_id][play.clip], play, label, whoosh, out, { reveal: ci === 0 ? reveal : null, cover: ci === m.plays.length - 1 ? next : null })
+        const out = join(dir, `m${mi}-c${ci}.mp4`)
+        const tail = await playClip(mi, play, out, { reveal: ci === 0, next: ci === m.plays.length - 1 && job.matchups[mi + 1] ? mi + 1 : null })
+        clipLength[`${mi}-${ci}`] = await duration(out)
         parts.push(out)
         if (tail) tails.push({ file: tail, after: parts.length })   // (laid over what follows this part)
         log(`clip ${done}/${total}`)
       }
     }
     const end = join(dir, 'end.mp4')
-    await endScreen(sc, parts[parts.length - 1], whoosh, dir, end)
+    await endScreen(sc, parts[parts.length - 1], whoosh, end)
     parts.push(end)
-
+    const { file: video, at } = await finishVideo(dir, 'video', parts, tails)
     // Where each matchup starts (from the moment its cover slides in; kept by the site for jumping to a game — the
     // description has no timestamps, the user's call)
-    const lengths = await Promise.all(parts.map(duration))
-    const at = i => lengths.slice(0, i).reduce((x, y) => x + y, 0)
     const chapters = job.matchups.map((m, mi) => ({ game_id: m.plays[0].game_id, start: mi ? Math.max(0, Math.round(at(starts[mi]) - sc.lengths.in)) : 0 }))
-    await writeFile(join(dir, 'parts.txt'), parts.map(p => `file '${p.replaceAll('\\', '/')}'`).join('\n'))
-    const video = join(dir, 'video.mp4')
-    // Joined, then the theme looped under the whole thing and the goals' horns laid over what follows them (the
-    // picture copied as it is, only the sound made again)
-    const joined = join(dir, 'joined.mp4')
-    await ffmpeg(['-f', 'concat', '-safe', '0', '-i', join(dir, 'parts.txt'), '-c', 'copy', joined])
-    const horns = tails.map((t, i) => `[${i + 2}:a]volume=${GAME_VOLUME},adelay=${Math.round(at(t.after) * 1000)}:all=1[h${i}];`).join('')
-    await ffmpeg(['-i', joined, '-stream_loop', '-1', '-i', join(dir, 'music.mp3'), ...tails.flatMap(t => ['-i', t.file]), '-filter_complex',
-      // (a limiter last: a whoosh, a goal's roar and the music together would clip)
-      // (the theme fading out over the end screen's last 3 seconds)
-      `${horns}[1:a]aresample=48000,volume=${MUSIC_VOLUME},afade=t=out:st=${(at(parts.length) - 3).toFixed(2)}:d=3[m];[0:a][m]${tails.map((_, i) => `[h${i}]`).join('')}amix=inputs=${tails.length + 2}:duration=first:normalize=0,alimiter=limit=0.89:level=0[a]`,
-      '-map', '0:v', '-map', '[a]', '-c:v', 'copy', ...AUDIO, '-movflags', '+faststart', video])
+
+    // The X cut (posted on X with the video, under X's 2:20): the intro, one game-winning goal per pairing (its cover
+    // before it), then a second game per pairing and on while there's room, the end screen at 5 seconds. A pairing
+    // whose play doesn't fit is left out; the first is always matchup 0, whose cover the intro ends on.
+    await api('progress', { id: job.id, progress: 'X cut', pct: 100 })
+    const room = X_MAX - (await duration(parts[0])) - X_END
+    const picks = []
+    let used = 0
+    for (let r = 0; r < Math.max(...job.matchups.map(m => m.plays.length)); r++)
+      for (const [mi, m] of job.matchups.entries()) {
+        const len = clipLength[`${mi}-${r}`]
+        if (len == null || used + HOLD + len > room || (!picks.length && mi !== 0)) continue
+        picks.push({ mi, play: m.plays[r] })
+        used += HOLD + len
+      }
+    const xParts = [parts[0]], xTails = []
+    for (const [k, { mi, play }] of picks.entries()) {
+      xParts.push(await hold(mi))
+      const out = join(dir, `x${k}.mp4`)
+      const tail = await playClip(mi, play, out, { reveal: true, next: picks[k + 1]?.mi ?? null })
+      xParts.push(out)
+      if (tail) xTails.push({ file: tail, after: xParts.length })
+    }
+    const xEnd = join(dir, 'x-end.mp4')
+    await endScreen(sc, xParts[xParts.length - 1], whoosh, xEnd, X_END)
+    xParts.push(xEnd)
+    const { file: xCut, at: xAt } = await finishVideo(dir, 'x-cut', xParts, xTails)
+    log(`X cut: ${picks.length} plays, ${clock(xAt(xParts.length))}`)
 
     // (the user's title: "NHL 94" first, as people search it)
     const title = `NHL 94 Top Plays of the Week · ${job.league.name} · ${span}`
@@ -426,7 +472,7 @@ async function weekly(job) {
     const thumb = join(dir, 'thumb.jpg')
     await writeFile(join(dir, 'thumb.png'), await sc.shot('intro', 0, 2.8, false))
     await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
-    return { video, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: con.tag }
+    return { video, xCut, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: con.tag }
   } finally { await sc.close() }
 }
 
@@ -473,7 +519,16 @@ try {
   } else {
     const id = await upload(made)
     log(`uploaded https://www.youtube.com/watch?v=${id}`)
-    await api('finish', { id: job.id, status: 'public', youtube_id: id, ...details })
+    // the X cut to R2 for Broadcasting's Download X Cut (the video is up either way: a failed X cut only goes without)
+    let xCut = false
+    try {
+      const body = await readFile(made.xCut)
+      const { url } = await api('xlink', { id: job.id, size: body.length })
+      const put = await fetch(url, { method: 'PUT', body })
+      if (!put.ok) throw new Error(`R2 said ${put.status}`)
+      xCut = true
+    } catch (err) { log('X cut not saved:', err.message) }
+    await api('finish', { id: job.id, status: 'public', youtube_id: id, x_cut: xCut, ...details })
   }
 } catch (err) {
   log('failed:', err.message)
