@@ -154,7 +154,46 @@ function clipSound(wav, { slow, goal, length, tail }) {
   return { main: wavOf(out.subarray(0, L * ch)), tail: T ? wavOf(out.subarray(L * ch)) : null }
 }
 
-// A clip's buttons as the port's scripts (FRAME:BUTTONS, changes only, by the console's frame)
+// Each console's port: its clips' frame rate, its program, its YouTube tag, and how it plays a clip — the clip's state
+// loaded, its buttons pressed, `frames` frames from the recording's count, every picture to `raw` (1280 × 224, the
+// --video both ports write) and the sound to `wav`. The video itself runs at the Genesis' rate (FPS): a SNES clip's
+// 60.1 frames a second are fitted to it.
+const CONSOLES = {
+  gens: {
+    fps: FPS, exe: 'nhl94', tag: 'Sega Genesis',
+    async play(port, rom, dir, seg, item, frames, raw, wav) {
+      const state = join(dir, 'clip.state'), [p1, p2] = scripts(seg)
+      await Promise.all([writeFile(state, seg.state), writeFile(join(dir, 'p1.txt'), p1), writeFile(join(dir, 'p2.txt'), p2)])
+      await run(port, ['--headless', '--rom', rom, '--load-state', state, '--input', join(dir, 'p1.txt'), '--input2', join(dir, 'p2.txt'),
+        '--frames', String(frames), '--wav', wav, '--video', raw])
+    },
+  },
+  snes: {
+    fps: 21477272 / (262 * 1364), exe: 'nhl94s', tag: 'Super Nintendo',
+    // (the game's setup as the play carries it — snes94's states hold none; its buttons as a session's log, which
+    // snes94 takes as frame F's at the end of frame F - 1: the recording's frame j as start + j + 2, checked on a real
+    // game-winning goal; the sound is raw 32040 Hz stereo, made a WAV)
+    async play(port, rom, dir, seg, item, frames, raw, wav) {
+      const state = join(dir, 'clip.state'), pads = join(dir, 'pads.txt'), pcm = join(dir, 'clip.pcm'), lines = []
+      let last = -1
+      seg.pads.forEach((p, j) => {
+        if (p === last) return
+        last = p
+        lines.push(`${seg.start + j + 2} ${(p & 0xFFFF).toString(16)} ${(p >>> 16).toString(16)} 0 0 0`)
+      })
+      await Promise.all([writeFile(state, seg.state), writeFile(pads, lines.join('\n') + '\n')])
+      await run(port, [rom, ...(item.args ?? []), '--load-state', state, '--pads-log', pads, '--frames', String(frames), '--pcm', pcm, '--video', raw])
+      const data = await readFile(pcm), head = Buffer.alloc(44)
+      head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8)
+      head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22); head.writeUInt32LE(32040, 24)
+      head.writeUInt32LE(32040 * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40)
+      await writeFile(wav, Buffer.concat([head, data]))
+      await rm(pcm)
+    },
+  },
+}
+
+// A clip's buttons as gens94's scripts (FRAME:BUTTONS, changes only, by the console's frame)
 function scripts(seg) {
   const out = [[], []], last = [-1, -1]
   seg.pads.forEach((p, j) => [0, 1].forEach(k => {
@@ -190,26 +229,23 @@ async function overlay(sc, scene, game, dir) {
 // One clip: played in the port (picture and sound), its label in the corner, the game-winning goal's moments slowed;
 // a cover sliding out over its start (reveal) and / or the next one sliding in over its end (cover), each with a whoosh.
 // A goal's clip is played TAIL seconds further for its horn, returned as a faded tail to lay over what follows.
-async function clip(dir, port, rom, seg, item, label, whoosh, out, { reveal, cover } = {}) {
-  const state = join(dir, 'clip.state'), raw = join(dir, 'clip.rgb'), wav = join(dir, 'clip.wav')
-  const extra = item.goal != null ? Math.round(TAIL * FPS) : 0
-  const [p1, p2] = scripts(seg)
-  await Promise.all([writeFile(state, seg.state), writeFile(join(dir, 'p1.txt'), p1), writeFile(join(dir, 'p2.txt'), p2)])
-  await run(port, ['--headless', '--rom', rom, '--load-state', state, '--input', join(dir, 'p1.txt'), '--input2', join(dir, 'p2.txt'),
-    '--frames', String(seg.start + seg.frames + extra), '--wav', wav, '--video', raw])
+async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal, cover } = {}) {
+  const raw = join(dir, 'clip.rgb'), wav = join(dir, 'clip.wav'), CLIP_FPS = con.fps
+  const extra = item.goal != null ? Math.round(TAIL * CLIP_FPS) : 0
+  await con.play(port, rom, dir, seg, item, seg.start + seg.frames + extra, raw, wav)
   const frames = (await stat(raw)).size / RAW_FRAME - extra
   // (the slow part ends at least half a second before the clip does: a goal late in a short clip puts its window at or
   // past the end, and an empty piece after it — no sound left — stalls ffmpeg for good)
   const slowEnd = item.slow ? Math.min(item.slow[1], frames - 30) : 0
   const slow = item.slow && slowEnd > item.slow[0] ? [item.slow[0], slowEnd] : null
-  const length = (frames + (slow ? slow[1] - slow[0] : 0)) / FPS
+  const length = (frames + (slow ? slow[1] - slow[0] : 0)) / CLIP_FPS
   const coverAt = Math.max(0, length - cover?.length)
 
   // Two passes when it has a cover: the clip itself (slow motion, label), then the covers and whooshes laid on that —
   // slow motion's split-and-join and timed overlays in one graph can stall ffmpeg for good
   const base = reveal || cover ? join(dir, 'base.mp4') : out
   // the sound (clipSound): this clip's, as long as its picture, and a goal's horn running on as a faded tail
-  const sound = clipSound(await readFile(wav), { slow: slow && [slow[0] / FPS, slow[1] / FPS], goal: item.goal != null ? item.goal / FPS : null, length, tail: extra ? TAIL : 0 })
+  const sound = clipSound(await readFile(wav), { slow: slow && [slow[0] / CLIP_FPS, slow[1] / CLIP_FPS], goal: item.goal != null ? item.goal / CLIP_FPS : null, length, tail: extra ? TAIL : 0 })
   await writeFile(wav, sound.main)
   const tail = sound.tail && `${out}.tail.wav`
   if (tail) await writeFile(tail, sound.tail)
@@ -224,7 +260,7 @@ async function clip(dir, port, rom, seg, item, label, whoosh, out, { reveal, cov
   graph += ';[pic][2:v]overlay=264:28:shortest=1[v]'
   // (the game's sound eased in, and out unless its horn runs on into what follows)
   graph += `;[game]volume=${GAME_VOLUME},afade=t=in:d=0.2${tail ? '' : `,afade=t=out:st=${Math.max(0, length - 0.4)}:d=0.4`},apad[eased]`
-  await ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1280x224', '-framerate', String(FPS), '-i', raw, '-i', wav, '-loop', '1', '-i', label,
+  await ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1280x224', '-framerate', String(CLIP_FPS), '-i', raw, '-i', wav, '-loop', '1', '-i', label,
     '-filter_complex', graph, '-map', '[v]', '-map', '[eased]', '-t', String(length),
     ...(base === out ? VIDEO : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', '-r', String(FPS)]), ...AUDIO, base])
   await Promise.all([rm(raw), rm(wav)])
@@ -305,12 +341,13 @@ async function weekly(job) {
   // Everything first: the links last 2 minutes
   log(`${job.league.name} · ${job.games.length} games · ${job.matchups.length} matchups`)
   const played = new Set(job.matchups.flatMap(m => m.plays.map(p => p.game_id)))
+  const con = CONSOLES[job.console ?? 'gens'], rom = join(dir, job.console === 'snes' ? 'rom.smc' : 'rom.bin')
   await Promise.all([
-    download(job.port, join(dir, 'port.zip')), download(job.rom, join(dir, 'rom.bin')), download(job.music, join(dir, 'music.mp3')),
+    download(job.port, join(dir, 'port.zip')), download(job.rom, rom), download(job.music, join(dir, 'music.mp3')),
     ...job.games.filter(g => played.has(g.id)).map(g => download(g.highlights, join(dir, `${g.id}.bin`))),
   ])
   await run('tar', ['-xf', join(dir, 'port.zip'), '-C', dir])
-  const port = join(dir, process.platform === 'win32' ? 'nhl94.exe' : 'nhl94'), rom = join(dir, 'rom.bin')
+  const port = join(dir, process.platform === 'win32' ? `${con.exe}.exe` : con.exe)
   // The whoosh: pink noise, filtered and swelled (made here: nothing to license)
   const whoosh = join(dir, 'whoosh.wav')
   await ffmpeg(['-f', 'lavfi', '-i', 'anoisesrc=d=0.5:c=pink:r=48000:a=0.5', '-af',
@@ -351,7 +388,7 @@ async function weekly(job) {
         const label = join(dir, 'label.png'), out = join(dir, `m${mi}-c${ci}.mp4`)
         // (the label is just what the play is: the reel's title before its period and time, no player)
         await art(label, { kind: 'label', t: play.title.split(' · ')[0] })
-        const tail = await clip(dir, port, rom, segs[play.game_id][play.clip], play, label, whoosh, out, { reveal: ci === 0 ? reveal : null, cover: ci === m.plays.length - 1 ? next : null })
+        const tail = await clip(dir, con, port, rom, segs[play.game_id][play.clip], play, label, whoosh, out, { reveal: ci === 0 ? reveal : null, cover: ci === m.plays.length - 1 ? next : null })
         parts.push(out)
         if (tail) tails.push({ file: tail, after: parts.length })   // (laid over what follows this part)
         log(`clip ${done}/${total}`)
@@ -389,7 +426,7 @@ async function weekly(job) {
     const thumb = join(dir, 'thumb.jpg')
     await writeFile(join(dir, 'thumb.png'), await sc.shot('intro', 0, 2.8, false))
     await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
-    return { video, thumb, title, description, chapters, duration: Math.round(at(parts.length)) }
+    return { video, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: con.tag }
   } finally { await sc.close() }
 }
 
@@ -410,7 +447,7 @@ async function upload(made) {
   const start = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
     method: 'POST', headers: { ...auth, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': 'video/mp4', 'x-upload-content-length': String(size) },
     body: JSON.stringify({
-      snippet: { title: made.title.slice(0, 100), description: made.description.slice(0, 4900), categoryId: '20', tags: ['NHL 94', 'NHL94', 'retro hockey', 'Sega Genesis', 'League 94'] },
+      snippet: { title: made.title.slice(0, 100), description: made.description.slice(0, 4900), categoryId: '20', tags: ['NHL 94', 'NHL94', 'retro hockey', made.tag, 'League 94'] },
       status: { privacyStatus: 'public', selfDeclaredMadeForKids: false },
     }),
   })
