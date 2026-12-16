@@ -4,7 +4,8 @@
 // Weekly highlights (mockups/youtube-intro.html): the week's teams as a wall of logos under the title, the wall
 // splitting as the first game's cover slides in; each game's cover holding with its score, then sliding out over its
 // highlight reel (the box score's clips and labels, the game-winning goal's moments at half speed); the next game's
-// cover sliding in over the end of the last clip; a whoosh on every cover and reveal; an end card.
+// cover sliding in over the end of the last clip; a whoosh on every cover and reveal; the end screen (the wall again,
+// the site's name and address: mockups/youtube-outro.html), the theme fading out under it.
 import { spawn } from 'node:child_process'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -271,6 +272,26 @@ async function intro(sc, whoosh, out) {
   await done
 }
 
+// The end screen (mockups/youtube-outro.html, B): the wall flying back in over the last clip's final frame, the
+// site's name landing, held, then a fade to black; a whoosh as the wall closes. Only its moves are drawn frame by frame:
+// the rest is their last frame again.
+async function endScreen(sc, last, whoosh, dir, out) {
+  const lastFrame = join(dir, 'last.png')
+  await ffmpeg(['-sseof', '-0.1', '-i', last, '-frames:v', '1', '-update', '1', lastFrame])
+  const n = Math.round(sc.lengths.end * FPS), moving = Math.round(sc.lengths.endMoves * FPS)
+  const { p, done } = run(FFMPEG, ['-loglevel', 'error', '-y', '-loop', '1', '-framerate', String(FPS), '-i', lastFrame,
+    '-reinit_filter', '0', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(FPS), '-i', '-', '-i', whoosh,
+    '-filter_complex', `[0:v]scale=1920:1080,format=rgba[bg];[bg][1:v]overlay=0:0:shortest=1,fade=t=out:st=${sc.lengths.end - 1}:d=1[v];[2:a]apad[a]`,
+    '-map', '[v]', '-map', '[a]', '-t', String(n / FPS), ...VIDEO, ...AUDIO, out], { stdin: true })
+  let frame
+  for (let f = 0; f < n; f++) {
+    if (f < moving) frame = await sc.shot('end', 0, f / FPS, true)
+    if (!p.stdin.write(frame)) await new Promise(ok => p.stdin.once('drain', ok))
+  }
+  p.stdin.end()
+  await done
+}
+
 const range = (start, end) => {
   const f = (d, o) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...o })
   return `${f(start, { month: 'short', day: 'numeric' })}–${f(end, start.slice(5, 7) === end.slice(5, 7) ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`
@@ -336,6 +357,9 @@ async function weekly(job) {
         log(`clip ${done}/${total}`)
       }
     }
+    const end = join(dir, 'end.mp4')
+    await endScreen(sc, parts[parts.length - 1], whoosh, dir, end)
+    parts.push(end)
 
     // Where each matchup starts (from the moment its cover slides in; kept by the site for jumping to a game — the
     // description has no timestamps, the user's call)
@@ -351,7 +375,8 @@ async function weekly(job) {
     const horns = tails.map((t, i) => `[${i + 2}:a]volume=${GAME_VOLUME},adelay=${Math.round(at(t.after) * 1000)}:all=1[h${i}];`).join('')
     await ffmpeg(['-i', joined, '-stream_loop', '-1', '-i', join(dir, 'music.mp3'), ...tails.flatMap(t => ['-i', t.file]), '-filter_complex',
       // (a limiter last: a whoosh, a goal's roar and the music together would clip)
-      `${horns}[1:a]aresample=48000,volume=${MUSIC_VOLUME}[m];[0:a][m]${tails.map((_, i) => `[h${i}]`).join('')}amix=inputs=${tails.length + 2}:duration=first:normalize=0,alimiter=limit=0.89:level=0[a]`,
+      // (the theme fading out over the end screen's last 3 seconds)
+      `${horns}[1:a]aresample=48000,volume=${MUSIC_VOLUME},afade=t=out:st=${(at(parts.length) - 3).toFixed(2)}:d=3[m];[0:a][m]${tails.map((_, i) => `[h${i}]`).join('')}amix=inputs=${tails.length + 2}:duration=first:normalize=0,alimiter=limit=0.89:level=0[a]`,
       '-map', '0:v', '-map', '[a]', '-c:v', 'copy', ...AUDIO, '-movflags', '+faststart', video])
 
     // (the user's title: "NHL 94" first, as people search it)

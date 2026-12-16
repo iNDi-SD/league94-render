@@ -9,6 +9,8 @@
     intro      the week's teams as a wall of logos, the title, the wall splitting as game 0's cover slides in (opaque)
     hold       a game's cover, still, with its score
     in / out   a game's cover sliding in / out (transparent around it: laid over the clips)
+    end        the end screen: the wall flying back in over the last clip (transparent until it's closed), then the
+               site's name and address (mockups/youtube-outro.html, B)
 -->
 <style>
   * { box-sizing: border-box; margin: 0; }
@@ -52,6 +54,17 @@
   .mid .score { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; }
   .mid .big { font-size: 66px; line-height: 1; text-shadow: 0 3px 8px rgba(0,0,0,.6); white-space: nowrap; }
   .mid .sm { font-size: 15px; letter-spacing: .2em; margin-top: 8px; text-shadow: 0 2px 4px rgba(0,0,0,.6); }
+
+  /* the end screen (mockups/youtube-outro.html, B · centred): the wall again, dimmed, the site's name in the middle */
+  .wall.clear { background: none; }
+  .wall .bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, #2A2339, #0B0910 75%); }
+  .end .shade { background: radial-gradient(ellipse at 50% 50%, rgba(11,9,16,.9) 0 38%, rgba(11,9,16,.55) 100%); }
+  .end .name { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; }
+  .end .ek { font-size: 18px; letter-spacing: .32em; color: #82D34A; margin-bottom: 12px; }
+  .end .word { font-size: 120px; line-height: .95; letter-spacing: -.02em; white-space: nowrap; }
+  .end .word span { color: transparent; -webkit-text-stroke: 3px #82D34A; }
+  .end .url { display: inline-block; margin-top: 20px; font-size: 26px; letter-spacing: .14em; color: #0B0910; background: #fff; padding: 6px 16px; }
+  .end .tag { margin-top: 16px; font-size: 15px; letter-spacing: .2em; color: rgba(255,255,255,.8); }
 </style>
 </head>
 <body>
@@ -97,8 +110,21 @@ function coverAnims(el, tIn, tOut) {
   }
 }
 
+// the week's teams as a full wall (spare cells: the teams again from the middle, so a logo doesn't sit beside itself)
+function wallHtml(extra = '') {
+  const teams = job.teams, [, c, r] = WALLS.find(([max]) => teams.length <= max) ?? WALLS[WALLS.length - 1], cells = c * r
+  const filled = Array.from({ length: cells }, (_, i) => i < teams.length ? teams[i] : teams[(Math.floor(teams.length / 2) + i - teams.length) % teams.length])
+  $('#root').dataset.cols = c
+  return `<div class="wall${extra}" style="grid-template-columns:repeat(${c},1fr);grid-template-rows:repeat(${r},1fr)">${extra ? '<div class="bg"></div>' : ''}
+    ${filled.map(t => `<div class="tile"><div class="in" style="--c:${esc(t.color ?? '#2b2d31')}">${logo(t)}</div></div>`).join('')}</div>`
+}
+
+// The end screen: the wall closing in (the intro's split backwards), then the name landing; its moves are over by
+// `moves`, after which render.mjs holds the last frame
+const E = { close: 0.7, moves: 1.8, length: 10 }
+
 window.setup = j => { job = j }
-window.lengths = { intro: T.split + T.cover, in: T.cover, out: T.reveal, whoosh: T.split }
+window.lengths = { intro: T.split + T.cover, in: T.cover, out: T.reveal, whoosh: T.split, end: E.length, endMoves: E.moves }
 
 // Draws one frame: the scene at t seconds (waits for its pictures the first time)
 window.shot = async (scene, game, t) => {
@@ -108,13 +134,13 @@ window.shot = async (scene, game, t) => {
   if (root.dataset.key !== key) {
     root.dataset.key = key
     if (scene === 'intro') {
-      const teams = job.teams, [, c, r] = WALLS.find(([max]) => teams.length <= max) ?? WALLS[WALLS.length - 1], cells = c * r
-      const filled = Array.from({ length: cells }, (_, i) => i < teams.length ? teams[i] : teams[(Math.floor(teams.length / 2) + i - teams.length) % teams.length])
-      root.innerHTML = `<div class="wall" style="grid-template-columns:repeat(${c},1fr);grid-template-rows:repeat(${r},1fr)">
-          ${filled.map(t => `<div class="tile"><div class="in" style="--c:${esc(t.color ?? '#2b2d31')}">${logo(t)}</div></div>`).join('')}</div>
+      root.innerHTML = `${wallHtml()}
         <div class="title"><div class="shade"></div><div class="ck">${esc(job.league.toUpperCase())}</div><div class="c1">WEEKLY</div><div class="c2">HIGHLIGHTS</div><div class="cd">${esc(job.range.toUpperCase())}</div></div>
         ${coverHtml(job.games[0])}`
-      root.dataset.cols = c
+    } else if (scene === 'end') {
+      root.innerHTML = `${wallHtml(' clear')}
+        <div class="layer end"><div class="shade"></div><div class="name"><div class="ek">THANKS FOR WATCHING</div>
+          <div class="word">LEAGUE <span>94</span></div><div class="url">LEAGUE94.COM</div><div class="tag">PLAY · WATCH LIVE · JOIN THE LEAGUE</div></div></div>`
     } else root.innerHTML = coverHtml(job.games[game])
     await Promise.all([...root.querySelectorAll('img')].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok })))
     await document.fonts.ready
@@ -133,6 +159,16 @@ window.shot = async (scene, game, t) => {
     ia(q('.cd'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], 0.3, 0.18, SNAP_IN)
     at(q('.title'), [{ opacity: 1 }, { opacity: 0 }], T.split - 0.02, 0.15, 'linear', true)
     coverAnims(q('.cover'), T.split, null)
+  } else if (scene === 'end') {
+    const q = s => root.querySelector(s), cols = +root.dataset.cols
+    root.querySelectorAll('.tile').forEach((tile, i) =>
+      at(tile, [{ transform: `translateX(${i % cols < cols / 2 ? -260 : 260}%)` }, { transform: 'translateX(0)' }], 0, E.close, SNAP_IN))
+    at(q('.wall .bg'), [{ opacity: 0 }, { opacity: 1 }], 0, E.close, 'linear')
+    at(q('.end'), [{ opacity: 0 }, { opacity: 1 }], E.close, 0.2, 'linear')
+    at(q('.ek'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'translateY(0)' }], 0.8, 0.3)
+    at(q('.word'), [{ opacity: 0, transform: 'scale(1.15)' }, { opacity: 1, transform: 'scale(1)' }], 0.85, 0.45, SNAP_IN)
+    at(q('.url'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], 1.2, 0.35, SNAP_IN)
+    at(q('.tag'), [{ opacity: 0 }, { opacity: 1 }], 1.4, 0.3)
   } else if (scene === 'in') coverAnims(root.querySelector('.cover'), 0, null)
   else if (scene === 'out') coverAnims(root.querySelector('.cover'), null, 0)
   anims.forEach(a => { a.pause(); a.currentTime = t * 1000 })
