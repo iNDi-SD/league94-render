@@ -25,6 +25,10 @@ const FPS = 53693175 / 896040
 const VIDEO = ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '4M', '-maxrate', '6M', '-bufsize', '8M', '-pix_fmt', 'yuv420p', '-r', String(FPS)]
 const AUDIO = ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
 const PICTURE = 'scale=1280:1120:flags=neighbor,scale=1440:1080:flags=area,pad=1920:1080:240:0:black'
+// A clip's shape: its picture and where its label goes. Wide: the label in the top corner; upright (the vertical cut,
+// 1080 × 1920): the picture 4:3 across the width at 560 down, under the scene page's frame (the label in it)
+const WIDE = { picture: PICTURE, label: '264:28' }
+const UPRIGHT = { picture: 'scale=1280:1120:flags=neighbor,scale=1080:810:flags=area,pad=1080:1920:0:560:black', label: '0:0' }
 const RAW_FRAME = 1280 * 224 * 3
 const HOLD = 1.5
 const MUSIC_VOLUME = 0.2    // the theme under everything, on a loop: never silent, the game's sound on top
@@ -210,9 +214,10 @@ function scripts(seg) {
 }
 
 // The scene page (scene.html) in a headless browser, drawn at 1920 × 1080
-async function scenes(job) {
+// (upright: 1080 × 1920, the vertical cut's — the scene page draws its upright layouts at that shape)
+async function scenes(job, upright = false) {
   const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {})
-  const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 2 })
+  const page = await browser.newPage({ viewport: upright ? { width: 540, height: 960 } : { width: 960, height: 540 }, deviceScaleFactor: 2 })
   await page.goto(pathToFileURL(resolve('scene.html')).href)
   await page.evaluate(j => window.setup(j), job)
   const lengths = await page.evaluate(() => window.lengths)
@@ -220,7 +225,7 @@ async function scenes(job) {
     await page.evaluate(([s, g, x]) => window.shot(s, g, x), [scene, game, t])
     return page.screenshot({ type: 'png', omitBackground: clear })
   }
-  return { lengths, shot, close: () => browser.close() }
+  return { lengths, shot, size: upright ? '1080:1920' : '1920:1080', close: () => browser.close() }
 }
 // A scene's frames as PNG files (transparent around the cover: laid over a clip)
 async function overlay(sc, scene, game, dir) {
@@ -233,7 +238,7 @@ async function overlay(sc, scene, game, dir) {
 // One clip: played in the port (picture and sound), its label in the corner, the game-winning goal's moments slowed;
 // a cover sliding out over its start (reveal) and / or the next one sliding in over its end (cover), each with a whoosh.
 // A goal's clip is played TAIL seconds further for its horn, returned as a faded tail to lay over what follows.
-async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal, cover } = {}) {
+async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal, cover, shape = WIDE } = {}) {
   const raw = join(dir, 'clip.rgb'), wav = join(dir, 'clip.wav'), CLIP_FPS = con.fps
   const extra = item.goal != null ? Math.round(TAIL * CLIP_FPS) : 0
   await con.play(port, rom, dir, seg, item, seg.start + seg.frames + extra, raw, wav)
@@ -257,11 +262,12 @@ async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal
   if (slow) {
     // (the picture: before, the slow part at half speed, after)
     const [s0, s1] = slow
-    graph = `[0:v]trim=end_frame=${frames},${PICTURE},split=3[v1][v2][v3];[v1]trim=end_frame=${s0},setpts=PTS-STARTPTS[x1];[v2]trim=start_frame=${s0}:end_frame=${s1},setpts=2*(PTS-STARTPTS)[x2];` +
+    graph = `[0:v]trim=end_frame=${frames},${shape.picture},split=3[v1][v2][v3];[v1]trim=end_frame=${s0},setpts=PTS-STARTPTS[x1];[v2]trim=start_frame=${s0}:end_frame=${s1},setpts=2*(PTS-STARTPTS)[x2];` +
       `[v3]trim=start_frame=${s1},setpts=PTS-STARTPTS[x3];[x1][x2][x3]concat=n=3:v=1:a=0[pic];[1:a]anull[game]`
-  } else graph = `[0:v]trim=end_frame=${frames},${PICTURE}[pic];[1:a]anull[game]`
-  // (top-left of the picture, over the crowd: the game's own clock and score boxes are in its bottom corners)
-  graph += ';[pic][2:v]overlay=264:28:shortest=1[v]'
+  } else graph = `[0:v]trim=end_frame=${frames},${shape.picture}[pic];[1:a]anull[game]`
+  // (wide: top-left of the picture, over the crowd — the game's own clock and score boxes are in its bottom corners;
+  // upright: the whole frame, see-through where the picture is)
+  graph += `;[pic][2:v]overlay=${shape.label}:shortest=1[v]`
   // (the game's sound eased in, and out unless its horn runs on into what follows)
   graph += `;[game]volume=${GAME_VOLUME},afade=t=in:d=0.2${tail ? '' : `,afade=t=out:st=${Math.max(0, length - 0.4)}:d=0.4`},apad[eased]`
   await ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1280x224', '-framerate', String(CLIP_FPS), '-i', raw, '-i', wav, '-loop', '1', '-i', label,
@@ -321,7 +327,7 @@ async function endScreen(sc, last, whoosh, out, seconds = sc.lengths.end) {
   const n = Math.round(seconds * FPS), moving = Math.round(sc.lengths.endMoves * FPS)
   const { p, done } = run(FFMPEG, ['-loglevel', 'error', '-y', '-loop', '1', '-framerate', String(FPS), '-i', lastFrame,
     '-reinit_filter', '0', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(FPS), '-i', '-', '-i', whoosh,
-    '-filter_complex', `[0:v]scale=1920:1080,format=rgba[bg];[bg][1:v]overlay=0:0:shortest=1,fade=t=out:st=${seconds - 1}:d=1[v];[2:a]apad[a]`,
+    '-filter_complex', `[0:v]scale=${sc.size},format=rgba[bg];[bg][1:v]overlay=0:0:shortest=1,fade=t=out:st=${seconds - 1}:d=1[v];[2:a]apad[a]`,
     '-map', '[v]', '-map', '[a]', '-t', String(n / FPS), ...VIDEO, ...AUDIO, out], { stdin: true })
   let frame
   for (let f = 0; f < n; f++) {
@@ -383,33 +389,66 @@ async function weekly(job) {
   }
   // the wall: each side once (teams, or the coaches in a tournament league), in the order they first played
   const sides = [...new Map(job.matchups.flatMap(m => [m.left, m.right]).map(s => [s.team ?? s.coach, s])).values()]
-  const sc = await scenes({
+  const sceneJob = {
     league: job.league.name, range: span, teams: sides,
     games: job.matchups.map(m => ({ away: m.left, home: m.right, top: `${job.league.name} · ${day(m.first_played)}`, ...record(m) })),
-  })
+  }
+  const sc = await scenes(sceneJob)
   try {
     const total = job.matchups.reduce((x, m) => x + m.plays.length, 0)
     let done = 0
     const parts = [join(dir, 'intro.mp4')], starts = []   // starts: each matchup's first part (its cover's hold)
     const tails = []                                      // goals' horns running on: { file, after: the parts before it }
     const segs = {}                                       // each game's clips, read once
-    // each matchup's cover: held (a still part), sliding out over its first clip, sliding in over the clip before
-    const covers = {}, cover = (scene, mi) => covers[`${scene}${mi}`] ??= overlay(sc, scene, mi, join(dir, `m${mi}-${scene}`))
-    const holds = {}, hold = mi => holds[mi] ??= (async () => {
-      const png = join(dir, `m${mi}-hold.png`), part = join(dir, `m${mi}-hold.mp4`)
-      await writeFile(png, await sc.shot('hold', mi, 0, false))
-      await still(png, HOLD, part)
-      return part
-    })()
-    // a play's clip, its label in the corner (just what the play is: the reel's title before its period and time)
-    const playClip = async (mi, play, out, { reveal, next }) => {
-      segs[play.game_id] ??= readHighlights(await readFile(join(dir, `${play.game_id}.bin`)))
-      const label = join(dir, 'label.png')
-      await art(label, { kind: 'label', t: play.title.split(' · ')[0] })
-      return clip(dir, con, port, rom, segs[play.game_id][play.clip], play, label, whoosh, out, {
-        reveal: reveal ? { frames: await cover('out', mi) } : null,
-        cover: next != null ? { frames: await cover('in', next), length: sc.lengths.in } : null,
-      })
+    // A shape's pieces (wide: the video and the X cut; upright: the vertical cut): each matchup's cover held (a still
+    // part), sliding out over its first clip and in over the clip before; and a play's clip with its label (just what
+    // the play is: the reel's title before its period and time — wide, the site's corner label; upright, the scene
+    // page's frame around the picture)
+    const look = (scx, pre, shape) => {
+      const covers = {}, holds = {}
+      const cover = (scene, mi) => covers[`${scene}${mi}`] ??= overlay(scx, scene, mi, join(dir, `${pre}m${mi}-${scene}`))
+      const hold = mi => holds[mi] ??= (async () => {
+        const png = join(dir, `${pre}m${mi}-hold.png`), part = join(dir, `${pre}m${mi}-hold.mp4`)
+        await writeFile(png, await scx.shot('hold', mi, 0, false))
+        await still(png, HOLD, part)
+        return part
+      })()
+      const playClip = async (mi, play, out, { reveal, next }) => {
+        segs[play.game_id] ??= readHighlights(await readFile(join(dir, `${play.game_id}.bin`)))
+        const label = join(dir, 'label.png'), t = play.title.split(' · ')[0]
+        if (shape === WIDE) await art(label, { kind: 'label', t })
+        else await writeFile(label, await scx.shot('frame', { mi, label: t }, 0, true))
+        return clip(dir, con, port, rom, segs[play.game_id][play.clip], play, label, whoosh, out, {
+          shape,
+          reveal: reveal ? { frames: await cover('out', mi) } : null,
+          cover: next != null ? { frames: await cover('in', next), length: scx.lengths.in } : null,
+        })
+      }
+      return { sc: scx, hold, playClip }
+    }
+    const wide = look(sc, '', WIDE), { hold, playClip } = wide
+
+    // A short cut of `picks` (posted with the video: the X cut, and its upright twin): the thumbnail's picture a split
+    // second (X and TikTok show a video's first frame before it plays), the intro, each play behind its matchup's
+    // cover, the end screen at 5 seconds
+    const shortCut = async (lk, name, introPart, picks) => {
+      const posterPng = join(dir, `${name}-poster.png`), poster = join(dir, `${name}-poster.mp4`)
+      await writeFile(posterPng, await lk.sc.shot('intro', 0, THUMB_AT, false))
+      await still(posterPng, X_POSTER, poster)
+      const cutParts = [poster, introPart], cutTails = []
+      for (const [k, { mi, play }] of picks.entries()) {
+        cutParts.push(await lk.hold(mi))
+        const out = join(dir, `${name}${k}.mp4`)
+        const tail = await lk.playClip(mi, play, out, { reveal: true, next: picks[k + 1]?.mi ?? null })
+        cutParts.push(out)
+        if (tail) cutTails.push({ file: tail, after: cutParts.length })
+      }
+      const cutEnd = join(dir, `${name}-end.mp4`)
+      await endScreen(lk.sc, cutParts[cutParts.length - 1], whoosh, cutEnd, X_END)
+      cutParts.push(cutEnd)
+      const { file, at: cutAt } = await finishVideo(dir, name, cutParts, cutTails)
+      log(`${name}: ${picks.length} plays, ${clock(cutAt(cutParts.length))}`)
+      return file
     }
 
     await intro(sc, whoosh, parts[0])
@@ -450,23 +489,18 @@ async function weekly(job) {
         picks.push({ mi, play: m.plays[r] })
         used += HOLD + len
       }
-    // (the thumbnail's picture first, a split second: X shows a video's first frame before it plays)
-    const posterPng = join(dir, 'x-poster.png'), poster = join(dir, 'x-poster.mp4')
-    await writeFile(posterPng, await sc.shot('intro', 0, THUMB_AT, false))
-    await still(posterPng, X_POSTER, poster)
-    const xParts = [poster, parts[0]], xTails = []
-    for (const [k, { mi, play }] of picks.entries()) {
-      xParts.push(await hold(mi))
-      const out = join(dir, `x${k}.mp4`)
-      const tail = await playClip(mi, play, out, { reveal: true, next: picks[k + 1]?.mi ?? null })
-      xParts.push(out)
-      if (tail) xTails.push({ file: tail, after: xParts.length })
-    }
-    const xEnd = join(dir, 'x-end.mp4')
-    await endScreen(sc, xParts[xParts.length - 1], whoosh, xEnd, X_END)
-    xParts.push(xEnd)
-    const { file: xCut, at: xAt } = await finishVideo(dir, 'x-cut', xParts, xTails)
-    log(`X cut: ${picks.length} plays, ${clock(xAt(xParts.length))}`)
+    const xCut = await shortCut(wide, 'x-cut', parts[0], picks)
+
+    // The vertical cut (TikTok: mockups/youtube-vertical.html): the X cut's plays, upright — its own scene page at
+    // 1080 × 1920, the game's picture across the width under the frame
+    await api('progress', { id: job.id, progress: 'Vertical cut', pct: 100 })
+    const vsc = await scenes(sceneJob, true)
+    let tiktok
+    try {
+      const vIntro = join(dir, 'v-intro.mp4')
+      await intro(vsc, whoosh, vIntro)
+      tiktok = await shortCut(look(vsc, 'v-', UPRIGHT), 'tiktok', vIntro, picks)
+    } finally { await vsc.close() }
 
     // (the user's title: "NHL 94" first, as people search it)
     const title = `NHL 94 Top Plays of the Week · ${job.league.name} · ${span}`
@@ -478,7 +512,7 @@ async function weekly(job) {
     const thumb = join(dir, 'thumb.jpg')
     await writeFile(join(dir, 'thumb.png'), await sc.shot('intro', 0, THUMB_AT, false))
     await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
-    return { video, xCut, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: con.tag }
+    return { video, xCut, tiktok, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: con.tag }
   } finally { await sc.close() }
 }
 
@@ -525,16 +559,19 @@ try {
   } else {
     const id = await upload(made)
     log(`uploaded https://www.youtube.com/watch?v=${id}`)
-    // the X cut to R2 for Broadcasting's Download X Cut (the video is up either way: a failed X cut only goes without)
-    let xCut = false
-    try {
-      const body = await readFile(made.xCut)
-      const { url } = await api('xlink', { id: job.id, size: body.length })
-      const put = await fetch(url, { method: 'PUT', body })
-      if (!put.ok) throw new Error(`R2 said ${put.status}`)
-      xCut = true
-    } catch (err) { log('X cut not saved:', err.message) }
-    await api('finish', { id: job.id, status: 'public', youtube_id: id, x_cut: xCut, ...details })
+    // the X cut and the vertical cut to R2 for Broadcasting's download (the video is up either way: a cut that fails
+    // only goes without)
+    const save = async (file, cut) => {
+      try {
+        const body = await readFile(file)
+        const { url } = await api('xlink', { id: job.id, size: body.length, cut })
+        const put = await fetch(url, { method: 'PUT', body })
+        if (!put.ok) throw new Error(`R2 said ${put.status}`)
+        return true
+      } catch (err) { log(`${cut} cut not saved:`, err.message); return false }
+    }
+    const xCut = await save(made.xCut, 'x'), tiktok = await save(made.tiktok, 'tiktok')
+    await api('finish', { id: job.id, status: 'public', youtube_id: id, x_cut: xCut, tiktok_cut: tiktok, ...details })
   }
 } catch (err) {
   log('failed:', err.message)

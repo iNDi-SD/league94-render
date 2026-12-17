@@ -11,10 +11,14 @@
     in / out   a game's cover sliding in / out (transparent around it: laid over the clips)
     end        the end screen: the wall flying back in over the last clip (transparent until it's closed), then the
                site's name and address (mockups/youtube-outro.html, B)
+  Opened at 540 × 960 instead (1080 × 1920, the vertical cut for TikTok: mockups/youtube-vertical.html) the same
+  scenes are drawn upright (the root's class v), and one more:
+    frame      a play's frame: the league and the matchup above the game's picture, the play's name below; see-through
+               where the picture goes (render.mjs lays the game under it). game: { mi, label }
 -->
 <style>
   * { box-sizing: border-box; margin: 0; }
-  html, body { width: 960px; height: 540px; overflow: hidden; background: transparent; color: #fff; font-family: 'Chakra Petch', sans-serif; font-weight: 700; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; background: transparent; color: #fff; font-family: 'Chakra Petch', sans-serif; font-weight: 700; }
   .layer { position: absolute; inset: 0; }
 
   .wall { position: absolute; inset: 0; display: grid; background: radial-gradient(ellipse at 50% 50%, #2A2339, #0B0910 75%); }
@@ -65,6 +69,40 @@
   .end .word span { color: transparent; -webkit-text-stroke: 3px #82D34A; }
   .end .url { display: inline-block; margin-top: 20px; font-size: 26px; letter-spacing: .14em; color: #0B0910; background: #fff; padding: 6px 16px; }
   .end .tag { margin-top: 16px; font-size: 15px; letter-spacing: .2em; color: rgba(255,255,255,.8); }
+
+  /* ── upright (.v, 540 × 960): mockups/youtube-vertical.html at twice its size. TikTok's own buttons sit down the right
+     (from about 46% down) and its caption across the bottom fifth: nothing of ours goes there ── */
+  .v .shade { background: linear-gradient(180deg, rgba(11,9,16,.2) 0, rgba(11,9,16,.9) 28%, rgba(11,9,16,.9) 66%, rgba(11,9,16,.2) 100%); }
+  .v .ck { left: 40px; top: 330px; font-size: 18px; }
+  .v .c1 { left: 36px; top: 356px; font-size: 104px; }
+  .v .c2 { left: 36px; top: 452px; font-size: 80px; }
+  .v .cd { left: 40px; top: 542px; font-size: 24px; }
+  .v .half.a { clip-path: polygon(0 0, 100% 0, 100% calc(40% + 3px), 0 calc(52% + 3px)); }
+  .v .half.h { clip-path: polygon(0 52%, 100% 40%, 100% 100%, 0 100%); }
+  .v .side { left: 0; right: 0; width: auto; transform: none; }
+  .v .half.a .side { top: 152px; left: 0; } .v .half.h .side { top: 504px; right: 0; }
+  .v .side img, .v .side .abv { width: 160px; margin: 0 auto; }
+  .v .side .av { width: 160px; font-size: 72px; }
+  .v .side .coach { font-size: 30px; }
+  .v .mid .top { top: 12%; font-size: 16px; }
+  .v .mid .score { top: 46%; }
+  .v .mid .big { font-size: 68px; }
+  .v .mid .sm { font-size: 18px; }
+  .v .end .word { font-size: 92px; }
+  .v .end .word span { display: block; }
+  .v .end .ek { font-size: 18px; }
+  .v .end .url { font-size: 24px; }
+  .v .end .tag { font-size: 16px; }
+  /* a play's frame: bands above and below the picture (540 × 405 at 280), see-through between */
+  .frame .band { position: absolute; left: 0; right: 0; background: #0B0910; }
+  .frame .band.t { top: 0; height: 280px; background: radial-gradient(ellipse at 50% 100%, #2A2339, #0B0910 75%); }
+  .frame .band.b { top: 685px; bottom: 0; background: radial-gradient(ellipse at 50% 0%, #2A2339, #0B0910 75%); }
+  .frame .lg { position: absolute; left: 0; right: 0; top: 124px; text-align: center; font-size: 16px; letter-spacing: .25em; color: #82D34A; }
+  .frame .mt { position: absolute; left: 24px; right: 24px; top: 168px; display: flex; align-items: center; justify-content: center; gap: 16px; }
+  .frame .mt img, .frame .mt .av, .frame .mt .abv { width: 68px; height: 68px; object-fit: contain; font-size: 24px; display: flex; align-items: center; justify-content: center; }
+  .frame .mt .nm { font-size: 22px; color: rgba(255,255,255,.85); max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .frame .mt .vs { font-size: 36px; white-space: nowrap; }
+  .frame .tag { position: absolute; left: 32px; top: 712px; padding: 8px 20px; border-radius: 8px; background: rgba(11,9,16,.85); border-left: 6px solid #82D34A; font-size: 22px; letter-spacing: .06em; }
 </style>
 </head>
 <body>
@@ -74,7 +112,9 @@
 const T = { title: 1.1, split: 3.3, cover: 0.35, reveal: 0.22 }
 const S = 2
 const SNAP_IN = 'cubic-bezier(.15,.85,.25,1)', SNAP_OUT = 'cubic-bezier(.6,0,.85,.25)'
-const WALLS = [[8, 4, 2], [12, 4, 3], [18, 6, 3], [24, 6, 4], [32, 8, 4]]
+// a wall for up to N teams: [N, columns, rows] — always full screen, never longer (upright: tall tiles)
+const V = innerHeight > innerWidth
+const WALLS = V ? [[8, 2, 4], [12, 3, 4], [18, 3, 6], [24, 4, 6], [32, 4, 8]] : [[8, 4, 2], [12, 4, 3], [18, 6, 3], [24, 6, 4], [32, 8, 4]]
 let job, anims = []
 const $ = s => document.querySelector(s)
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
@@ -95,19 +135,27 @@ function coverHtml(g) {
   return `<div class="layer cover">${side(g.away, 'a')}${side(g.home, 'h')}
     <div class="mid"><div class="top">${esc(g.top.toUpperCase())}</div><div class="score"><div class="big">${esc(g.big)}</div><div class="sm">${esc(g.sm.toUpperCase())}</div></div></div></div>`
 }
-// a cover sliding in from `tIn`, held, or sliding out from `tOut` (null: not that move)
+// a cover sliding in from `tIn`, held, or sliding out from `tOut` (null: not that move); upright, up and down
 function coverAnims(el, tIn, tOut) {
   const a = el.querySelector('.half.a'), h = el.querySelector('.half.h'), mid = el.querySelector('.mid')
+  const off = d => ({ transform: V ? `translateY(${d * 64}%)` : `translateX(${d * 64}%)` }), home = { transform: 'translate(0, 0)' }
   if (tIn != null) {
-    at(a, [{ transform: 'translateX(-64%)' }, { transform: 'translateX(0)' }], tIn, T.cover, SNAP_IN)
-    at(h, [{ transform: 'translateX(64%)' }, { transform: 'translateX(0)' }], tIn, T.cover, SNAP_IN)
+    at(a, [off(-1), home], tIn, T.cover, SNAP_IN)
+    at(h, [off(1), home], tIn, T.cover, SNAP_IN)
     at(mid, [{ opacity: 0, transform: 'scale(1.15)' }, { opacity: 1, transform: 'scale(1)' }], tIn + T.cover * .6, 0.25)
   }
   if (tOut != null) {
     at(mid, [{ opacity: 1 }, { opacity: 0 }], tOut, 0.1, 'linear', true)
-    at(a, [{ transform: 'translateX(0)' }, { transform: 'translateX(-64%)' }], tOut, T.reveal, SNAP_OUT, true)
-    at(h, [{ transform: 'translateX(0)' }, { transform: 'translateX(64%)' }], tOut, T.reveal, SNAP_OUT, true)
+    at(a, [home, off(-1)], tOut, T.reveal, SNAP_OUT, true)
+    at(h, [home, off(1)], tOut, T.reveal, SNAP_OUT, true)
   }
+}
+// upright: a play's frame — the league and its matchup over the picture, the play's name under it
+function frameHtml({ mi, label }) {
+  const g = job.games[mi], nm = t => `<span class="nm">${esc(t.coach)}</span>`
+  return `<div class="layer frame"><div class="band t"></div><div class="band b"></div><div class="lg">${esc(job.league.toUpperCase())}</div>
+    <div class="mt">${logo(g.away)}${nm(g.away)}<span class="vs">${esc(g.big)}</span>${nm(g.home)}${logo(g.home)}</div>
+    <div class="tag">${esc(String(label).toUpperCase())}</div></div>`
 }
 
 // the week's teams as a full wall (spare cells: the teams again from the middle, so a logo doesn't sit beside itself)
@@ -123,14 +171,14 @@ function wallHtml(extra = '') {
 // `moves`, after which render.mjs holds the last frame
 const E = { close: 0.7, moves: 1.8, length: 10 }
 
-window.setup = j => { job = j }
+window.setup = j => { job = j; $('#root').classList.toggle('v', V) }
 window.lengths = { intro: T.split + T.cover, in: T.cover, out: T.reveal, whoosh: T.split, end: E.length, endMoves: E.moves }
 
 // Draws one frame: the scene at t seconds (waits for its pictures the first time)
 window.shot = async (scene, game, t) => {
   anims.forEach(a => a.cancel()); anims = []
   const root = $('#root')
-  const key = `${scene}:${game}`
+  const key = `${scene}:${JSON.stringify(game)}`
   if (root.dataset.key !== key) {
     root.dataset.key = key
     if (scene === 'intro') {
@@ -141,7 +189,8 @@ window.shot = async (scene, game, t) => {
       root.innerHTML = `${wallHtml(' clear')}
         <div class="layer end"><div class="shade"></div><div class="name"><div class="ek">THANKS FOR WATCHING</div>
           <div class="word">LEAGUE <span>94</span></div><div class="url">LEAGUE94.COM</div><div class="tag">PLAY · WATCH LIVE · JOIN THE LEAGUE</div></div></div>`
-    } else root.innerHTML = coverHtml(job.games[game])
+    } else if (scene === 'frame') root.innerHTML = frameHtml(game)
+    else root.innerHTML = coverHtml(job.games[game])
     await Promise.all([...root.querySelectorAll('img')].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok })))
     await document.fonts.ready
   }
