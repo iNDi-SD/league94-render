@@ -503,9 +503,10 @@ async function weekly(job) {
     } finally { await vsc.close() }
 
     // (the user's title: "NHL 94" first, as people search it)
-    const title = `NHL 94 Top Plays of the Week · ${job.league.name} · ${span}`
+    // (the texts name the league by its tag, "CLG (2026)"; the pictures keep its name)
+    const title = `NHL 94 Top Plays of the Week · ${job.league.tag} · ${span}`
     // (the user's wording: the standings link, the Discord, the site, three hashtags — YouTube shows the first three)
-    const description = [`League Standings ${job.league.standings}`, '', FOOTER, '', '#NHL94 #videogames #hockey'].join('\n')
+    const description = [`View Standings ${job.league.standings}`, '', FOOTER, '', '#NHL94 #NHL #esports'].join('\n')
     await writeFile(join(dir, 'title.txt'), title)
     await writeFile(join(dir, 'description.txt'), description)
     // the thumbnail: the intro with its title landed (a JPEG: YouTube takes 2 MB at most)
@@ -526,15 +527,17 @@ async function youtubeToken() {
   if (!t.access_token) throw new Error(`YouTube sign-in refused (${t.error ?? res.status}): sign in again with tools/youtube-signin.mjs`)
   return t.access_token
 }
-// The video uploaded public (one resumable session, sent whole), then its thumbnail; its YouTube id
-async function upload(made) {
+// The video uploaded (one resumable session, sent whole), then its thumbnail; its YouTube id. publishAt: private until
+// then and YouTube makes it public at that time (its scheduled publishing); none, or already past: public at once.
+async function upload(made, publishAt) {
   const token = await youtubeToken(), auth = { authorization: `Bearer ${token}` }
   const size = (await stat(made.video)).size
+  const status = publishAt ? { privacyStatus: 'private', publishAt } : { privacyStatus: 'public' }
   const start = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
     method: 'POST', headers: { ...auth, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': 'video/mp4', 'x-upload-content-length': String(size) },
     body: JSON.stringify({
       snippet: { title: made.title.slice(0, 100), description: made.description.slice(0, 4900), categoryId: '20', tags: ['NHL 94', 'NHL94', 'retro hockey', made.tag, 'League 94'] },
-      status: { privacyStatus: 'public', selfDeclaredMadeForKids: false },
+      status: { ...status, selfDeclaredMadeForKids: false },
     }),
   })
   if (!start.ok) throw new Error(`YouTube refused the upload (${start.status}): ${(await start.text()).slice(0, 200)}`)
@@ -547,8 +550,13 @@ async function upload(made) {
   return video.id
 }
 
+// Every video waiting, one after another, until the site has none left (or the day's uploads are used): several
+// leagues on the same video day are all made that morning. A failed one is marked and the next one goes on.
+let made1 = 0
+for (;;) {
 const { job } = await api('claim')
-if (!job) { log('Nothing waiting.'); process.exit(0) }
+if (!job) { log(made1 ? `Done: ${made1} made.` : 'Nothing waiting.'); break }
+made1++
 try {
   const made = await weekly(job)
   log(`made ${made.video} (${clock(made.duration)})`)
@@ -557,8 +565,10 @@ try {
     // (not signed in — a local test run: the video is left in its folder)
     await api('finish', { id: job.id, status: 'failed', error: `Made (${clock(made.duration)}), not uploaded: the channel isn't connected here.`, ...details })
   } else {
-    const id = await upload(made)
-    log(`uploaded https://www.youtube.com/watch?v=${id}`)
+    // (its time a minute or more away: scheduled; else — a late render, a Make Again — public at once)
+    const publishAt = job.publish_at && new Date(job.publish_at).getTime() > Date.now() + 60_000 ? new Date(job.publish_at).toISOString() : null
+    const id = await upload(made, publishAt)
+    log(`uploaded https://www.youtube.com/watch?v=${id}${publishAt ? ` (public at ${publishAt})` : ''}`)
     // the X cut and the vertical cut to R2 for Broadcasting's download (the video is up either way: a cut that fails
     // only goes without)
     const save = async (file, cut) => {
@@ -571,10 +581,11 @@ try {
       } catch (err) { log(`${cut} cut not saved:`, err.message); return false }
     }
     const xCut = await save(made.xCut, 'x'), tiktok = await save(made.tiktok, 'tiktok')
-    await api('finish', { id: job.id, status: 'public', youtube_id: id, x_cut: xCut, tiktok_cut: tiktok, ...details })
+    await api('finish', { id: job.id, status: publishAt ? 'scheduled' : 'public', youtube_id: id, x_cut: xCut, tiktok_cut: tiktok, ...details })
   }
 } catch (err) {
   log('failed:', err.message)
   await api('finish', { id: job.id, status: 'failed', error: err.message }).catch(() => {})
-  process.exit(1)
+  process.exitCode = 1
+}
 }
