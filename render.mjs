@@ -37,6 +37,7 @@ const TAIL = 2.5            // a goal's horn carried this long past its clip, fa
 const X_MAX = 138           // the X cut's longest, seconds (X takes 2:20 from an account without Premium)
 const X_END = 5             // the X cut's end screen, seconds
 const X_POSTER = 0.25       // the X cut opens on the YouTube thumbnail this long: X's preview is a video's first frame
+const SHORT_PLAYS = 5       // each Short after the first: this many of the week's other plays
 const THUMB_AT = 2.8        // the thumbnail: the intro this far in, its title landed
 const NAMES = [[0x001, 'UP'], [0x002, 'DOWN'], [0x004, 'LEFT'], [0x008, 'RIGHT'], [0x010, 'B'], [0x020, 'C'], [0x040, 'A'], [0x080, 'START'], [0x100, 'Z'], [0x200, 'Y'], [0x400, 'X'], [0x800, 'MODE']]
 const FOOTER = `Join Discord: https://discord.gg/g5w2jD56np
@@ -365,9 +366,11 @@ async function weekly(job) {
   // (a folder of its own each run: a video from an earlier run may still be open)
   const dir = join(WORK, `${job.id}-${Date.now()}`)
   await mkdir(dir, { recursive: true })
+  job.shorts ??= []   // (a site from before Shorts sends none)
   // Everything first: the links last 2 minutes
   log(`${job.league.name} · ${job.games.length} games · ${job.matchups.length} matchups`)
-  const played = new Set(job.matchups.flatMap(m => m.plays.map(p => p.game_id)))
+  // (every game's highlights: the Shorts draw on all their plays; only the video's games without Shorts to make)
+  const played = new Set(job.shorts.length > 1 ? job.games.map(g => g.id) : job.matchups.flatMap(m => m.plays.map(p => p.game_id)))
   const con = CONSOLES[job.console ?? 'gens'], rom = join(dir, job.console === 'snes' ? 'rom.smc' : 'rom.bin')
   await Promise.all([
     download(job.port, join(dir, 'port.zip')), download(job.rom, rom), download(job.music, join(dir, 'music.mp3')),
@@ -430,12 +433,20 @@ async function weekly(job) {
 
     // A short cut of `picks` (posted with the video: the X cut, and its upright twin): the thumbnail's picture a split
     // second (X and TikTok show a video's first frame before it plays), the intro, each play behind its matchup's
-    // cover, the end screen at 5 seconds
-    const shortCut = async (lk, name, introPart, picks) => {
+    // cover, the end screen at 5 seconds. teaser (the upright cut, Short 1): the week's best goal first, before the
+    // intro — it plays again in its place
+    const shortCut = async (lk, name, introPart, picks, teaser) => {
       const posterPng = join(dir, `${name}-poster.png`), poster = join(dir, `${name}-poster.mp4`)
       await writeFile(posterPng, await lk.sc.shot('intro', 0, THUMB_AT, false))
       await still(posterPng, X_POSTER, poster)
-      const cutParts = [poster, introPart], cutTails = []
+      const cutParts = [poster], cutTails = []
+      if (teaser) {
+        const out = join(dir, `${name}-teaser.mp4`)
+        const tail = await lk.playClip(teaser.mi, teaser.play, out, {})
+        cutParts.push(out)
+        if (tail) cutTails.push({ file: tail, after: cutParts.length })
+      }
+      cutParts.push(introPart)
       for (const [k, { mi, play }] of picks.entries()) {
         cutParts.push(await lk.hold(mi))
         const out = join(dir, `${name}${k}.mp4`)
@@ -493,13 +504,44 @@ async function weekly(job) {
 
     // The vertical cut (TikTok: mockups/youtube-vertical.html): the X cut's plays, upright — its own scene page at
     // 1080 × 1920, the game's picture across the width under the frame
+    // It opens on the week's best goal (an overtime winner first), then the intro: Short 1 on YouTube.
     await api('progress', { id: job.id, progress: 'Vertical cut', pct: 100 })
     const vsc = await scenes(sceneJob, true)
     let tiktok
+    const shorts = []                                     // [{ slot, file, publish_at }]
     try {
-      const vIntro = join(dir, 'v-intro.mp4')
+      const vIntro = join(dir, 'v-intro.mp4'), upright = look(vsc, 'v-', UPRIGHT)
       await intro(vsc, whoosh, vIntro)
-      tiktok = await shortCut(look(vsc, 'v-', UPRIGHT), 'tiktok', vIntro, picks)
+      const ot = new Set(job.games.filter(g => g.ot).map(g => g.id))
+      tiktok = await shortCut(upright, 'tiktok', vIntro, picks, picks.find(p => ot.has(p.play.game_id)) ?? picks[0])
+      if (job.shorts.length) shorts.push({ ...job.shorts[0], file: tiktok })
+
+      // Shorts 2 on: the week's other plays (every game's, Short 1's left out) shuffled, 5 a Short, never one twice —
+      // as many as there are slots and full fives. Each in the upright frame (the matchup above, the play's name under),
+      // no intro, the end screen at 5 seconds.
+      const inShort1 = new Set(picks.map(p => `${p.play.game_id}:${p.play.clip}`))
+      const matchupOf = id => job.matchups.findIndex(m => m.game_ids.includes(id))
+      const pool = job.games.flatMap(g => g.pool.map(play => ({ mi: matchupOf(g.id), play: { ...play, game_id: g.id } })))
+        .filter(p => p.mi >= 0 && !inShort1.has(`${p.play.game_id}:${p.play.clip}`))
+      for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]] }
+      const extra = Math.min(job.shorts.length - 1, Math.floor(pool.length / SHORT_PLAYS))
+      for (let k = 0; k < extra; k++) {
+        const slot = job.shorts[k + 1], name = `short${slot.slot}`
+        await api('progress', { id: job.id, progress: `Short ${slot.slot}`, pct: 100 })
+        const sParts = [], sTails = []
+        for (const [c, { mi, play }] of pool.slice(k * SHORT_PLAYS, (k + 1) * SHORT_PLAYS).entries()) {
+          const out = join(dir, `${name}-${c}.mp4`)
+          const tail = await upright.playClip(mi, play, out, {})
+          sParts.push(out)
+          if (tail) sTails.push({ file: tail, after: sParts.length })
+        }
+        const sEnd = join(dir, `${name}-end.mp4`)
+        await endScreen(vsc, sParts[sParts.length - 1], whoosh, sEnd, X_END)
+        sParts.push(sEnd)
+        const { file, at: sAt } = await finishVideo(dir, name, sParts, sTails)
+        log(`${name}: ${SHORT_PLAYS} plays, ${clock(sAt(sParts.length))}`)
+        shorts.push({ ...slot, file })
+      }
     } finally { await vsc.close() }
 
     // (the user's title: "NHL 94" first, as people search it)
@@ -513,7 +555,9 @@ async function weekly(job) {
     const thumb = join(dir, 'thumb.jpg')
     await writeFile(join(dir, 'thumb.png'), await sc.shot('intro', 0, THUMB_AT, false))
     await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
-    return { video, xCut, tiktok, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: con.tag }
+    // the Shorts' own text: every one the same title; the full video linked once it's up (main loop)
+    const shortTitle = `NHL94 Top Plays ${span} 🏒🔥`
+    return { video, xCut, tiktok, shorts, shortTitle, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: con.tag }
   } finally { await sc.close() }
 }
 
@@ -544,7 +588,9 @@ async function upload(made, publishAt) {
   const sent = await fetch(start.headers.get('location'), { method: 'PUT', headers: { ...auth, 'content-type': 'video/mp4', 'content-length': String(size) }, body: await readFile(made.video) })
   const video = await sent.json()
   if (!sent.ok || !video.id) throw new Error(`YouTube upload failed (${sent.status}): ${JSON.stringify(video).slice(0, 200)}`)
-  // (a thumbnail that doesn't go — the channel not allowed custom ones yet — leaves YouTube's own frame)
+  // (a thumbnail that doesn't go — the channel not allowed custom ones yet — leaves YouTube's own frame; a Short has
+  // none: the Shorts feed plays rather than shows one)
+  if (!made.thumb) return video.id
   const thumb = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${video.id}`, { method: 'POST', headers: { ...auth, 'content-type': 'image/jpeg' }, body: await readFile(made.thumb) })
   if (!thumb.ok) log(`thumbnail not set (${thumb.status})`)
   return video.id
@@ -581,6 +627,21 @@ try {
       } catch (err) { log(`${cut} cut not saved:`, err.message); return false }
     }
     const xCut = await save(made.xCut, 'x'), tiktok = await save(made.tiktok, 'tiktok')
+    // The week's Shorts, each scheduled for its slot (passed: public at once), linking the full video; each its own
+    // row on the site and its file kept for the download. One that fails is left out; the rest go on.
+    const shortText = [`Full highlights: https://youtu.be/${id}`, '', FOOTER, '', '#NHL94 #NHL #esports'].join('\n')
+    for (const s of made.shorts) {
+      try {
+        const at = new Date(s.publish_at).getTime() > Date.now() + 60_000 ? s.publish_at : null
+        const sid = await upload({ video: s.file, title: made.shortTitle, description: shortText, tag: made.tag }, at)
+        log(`Short ${s.slot}: https://www.youtube.com/shorts/${sid}${at ? ` (public at ${at})` : ''}`)
+        const body = await readFile(s.file)
+        const { short_id, url } = await api('short', { id: job.id, slot: s.slot, size: body.length, youtube_id: sid, status: at ? 'scheduled' : 'public', title: made.shortTitle, publish_at: s.publish_at, duration: Math.round(await duration(s.file)) })
+        const put = await fetch(url, { method: 'PUT', body })
+        if (put.ok) await api('shortfile', { id: short_id })
+        else log(`Short ${s.slot} file not saved: R2 said ${put.status}`)
+      } catch (err) { log(`Short ${s.slot} not uploaded:`, err.message) }
+    }
     await api('finish', { id: job.id, status: publishAt ? 'scheduled' : 'public', youtube_id: id, x_cut: xCut, tiktok_cut: tiktok, ...details })
   }
 } catch (err) {
