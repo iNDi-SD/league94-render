@@ -1,7 +1,8 @@
 name: Render
 
-# Makes the next waiting video (Admin → YouTube on the site) and uploads it: every two hours (the site queues each
-# league's weekly video early Wednesday; Make Now and Retry queue one any time), or by hand.
+# Makes every waiting video (Broadcasting on the site) and uploads them: every two hours (the site queues each
+# league's weekly video early on its video day, and a playoff series' video once it's decided; Make Again and Retry
+# queue one any time and start this at once), or by hand. Up to 6 hours: a long series' video is hours of games.
 on:
   schedule:
     - cron: '20 */2 * * *'
@@ -12,7 +13,7 @@ concurrency: render
 jobs:
   render:
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     steps:
       # Anything to make? (a video waiting and one of the day's uploads left) — else stop before setting anything up
       - name: Ask the site

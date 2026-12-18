@@ -102,6 +102,8 @@
   .frame .mt img, .frame .mt .av, .frame .mt .abv { width: 68px; height: 68px; object-fit: contain; font-size: 24px; display: flex; align-items: center; justify-content: center; }
   .frame .mt .nm { font-size: 22px; color: rgba(255,255,255,.85); max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .frame .mt .vs { font-size: 36px; white-space: nowrap; }
+  .frame .num { position: absolute; left: 32px; top: 776px; font-size: 104px; line-height: 1; color: #82D34A; }
+  .frame .sub { position: absolute; left: 32px; top: 892px; font-size: 22px; letter-spacing: .2em; color: rgba(255,255,255,.75); }
   .frame .tag { position: absolute; left: 32px; top: 712px; padding: 8px 20px; border-radius: 8px; background: rgba(11,9,16,.85); border-left: 6px solid #82D34A; font-size: 22px; letter-spacing: .06em; }
 </style>
 </head>
@@ -150,12 +152,14 @@ function coverAnims(el, tIn, tOut) {
     at(h, [home, off(1)], tOut, T.reveal, SNAP_OUT, true)
   }
 }
-// upright: a play's frame — the league and its matchup over the picture, the play's name under it
-function frameHtml({ mi, label }) {
+// upright: a play's frame — the league and its matchup over the picture, the play's name under it; a series' Top 10:
+// its countdown number big under that, with the game it's from (num, sub)
+function frameHtml({ mi, label, num, sub }) {
   const g = job.games[mi], nm = t => `<span class="nm">${esc(t.coach)}</span>`
   return `<div class="layer frame"><div class="band t"></div><div class="band b"></div><div class="lg">${esc(job.league.toUpperCase())}</div>
     <div class="mt">${logo(g.away)}${nm(g.away)}<span class="vs">${esc(g.big)}</span>${nm(g.home)}${logo(g.home)}</div>
-    <div class="tag">${esc(String(label).toUpperCase())}</div></div>`
+    <div class="tag">${esc(String(label).toUpperCase())}</div>
+    ${num ? `<div class="num">${esc(num)}</div><div class="sub">${esc(String(sub ?? '').toUpperCase())}</div>` : ''}</div>`
 }
 
 // the week's teams as a full wall (spare cells: the teams again from the middle, so a logo doesn't sit beside itself)
@@ -183,7 +187,7 @@ window.shot = async (scene, game, t) => {
     root.dataset.key = key
     if (scene === 'intro') {
       root.innerHTML = `${wallHtml()}
-        <div class="title"><div class="shade"></div><div class="ck">${esc(job.league.toUpperCase())}</div><div class="c1">WEEKLY</div><div class="c2">HIGHLIGHTS</div><div class="cd">${esc(job.range.toUpperCase())}</div></div>
+        <div class="title"><div class="shade"></div><div class="ck">${esc(job.league.toUpperCase())}</div><div class="c1">${esc((job.words?.[0] ?? 'Weekly').toUpperCase())}</div><div class="c2">${esc((job.words?.[1] ?? 'Highlights').toUpperCase())}</div><div class="cd">${esc(job.range.toUpperCase())}</div></div>
         ${coverHtml(job.games[0])}`
     } else if (scene === 'end') {
       root.innerHTML = `${wallHtml(' clear')}
