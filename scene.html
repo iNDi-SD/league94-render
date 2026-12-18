@@ -106,18 +106,23 @@
   .frame .num { position: absolute; left: 32px; top: 776px; font-size: 104px; line-height: 1; color: #82D34A; }
   .frame .sub { position: absolute; left: 32px; top: 892px; font-size: 22px; letter-spacing: .2em; color: rgba(255,255,255,.75); }
 
-  /* a play's chip (League 94's mockups/youtube-chips.html, B): the side that made the play — its colour on the covers'
-     115° slant, its second colour the slant's edge, its logo (or the coach's avatar) in a white ring leading. Wide: the
+  /* a play's chip (League 94's mockups/youtube-chips.html, B; every team: mockups/youtube-chip-teams.html): the side
+     that made the play — its colour on the covers' 115° slant, ending in a white stripe and its second colour; its logo
+     (or the coach's avatar) on white in a ring of its colour, over the plate (the plate runs on under it). Wide: the
      picture's top-left, over the crowd; upright: centred under the picture */
   /* (--k: 1 wide, 2 upright — the two pages' pixels are a half and a whole of the video's) */
   .chip { position: absolute; display: flex; align-items: center; white-space: nowrap; filter: drop-shadow(0 calc(var(--k) * 3px) calc(var(--k) * 5px) rgba(0,0,0,.45)); }
-  .chip .ring { width: var(--lg); height: var(--lg); border-radius: 50%; background: #0B0910; border: calc(var(--k) * 2px) solid #fff; position: relative; z-index: 1; flex: none;
+  .chip .ring { width: var(--lg); height: var(--lg); border-radius: 50%; background: #fff; border: calc(var(--k) * 3px) solid var(--c); position: relative; z-index: 1; flex: none;
     display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .chip .ring img, .chip .ring .abv { width: 86%; height: 86%; object-fit: contain; display: flex; align-items: center; justify-content: center; font-size: calc(var(--lg) * .3); }
+  /* (a logo its own size within 86% of the ring, so the nudge that centres it by weight is a share of the logo itself) */
+  .chip .ring img { max-width: 86%; max-height: 86%; width: auto; height: auto; }
+  .chip .ring .abv { font-size: calc(var(--lg) * .3); color: #0B0910; }
   .chip .ring .av { width: 100%; height: 100%; border: none; box-shadow: none; font-size: calc(var(--lg) * .45); }
-  .chip .t { position: relative; font-size: var(--fs); line-height: 1.15; letter-spacing: .01em; padding: calc(var(--k) * 5px) calc(var(--k) * 17px) calc(var(--k) * 5px) calc(var(--lg) * .3 + var(--k) * 10px); margin-left: calc(var(--lg) * -.3); }
+  .chip .ring .av img { max-width: none; max-height: none; width: 100%; height: 100%; }
+  .chip .t { position: relative; font-size: var(--fs); line-height: 1.15; letter-spacing: .01em; padding: calc(var(--k) * 5px) calc(var(--k) * 30px) calc(var(--k) * 5px) calc(var(--lg) * .55 + var(--k) * 10px); margin-left: calc(var(--lg) * -.55); }
   .chip.bare .t { margin-left: 0; padding-left: calc(var(--k) * 17px); }
-  .chip .t::before { content: ''; position: absolute; inset: 0; background: var(--c); transform: skewX(-25deg); transform-origin: 0 100%; box-shadow: calc(var(--k) * 4px) 0 0 var(--a); }
+  .chip .t::before { content: ''; position: absolute; inset: 0; transform: skewX(-25deg);
+    background: linear-gradient(90deg, var(--c) 0 calc(100% - var(--k) * 12px), #fff calc(100% - var(--k) * 12px) calc(100% - var(--k) * 9px), var(--a) calc(100% - var(--k) * 9px)); }
   .chip .t span { position: relative; color: var(--ink); }
   .chip.w { left: 132px; top: 12px; --k: 1; --lg: 50px; --fs: 21px; }
   .frame .chip { left: 270px; top: 712px; transform: translateX(-50%); --k: 2; --lg: 84px; --fs: 34px; }
@@ -169,12 +174,33 @@ function coverAnims(el, tIn, tOut) {
   }
 }
 // A play's chip: its words on the colour of the side that made it (who: as a cover draws a side; none — a post whose end
-// is unknown — the dark plate, no ring). The words dark on a light colour. cls: w, the wide video's
+// is unknown — the dark plate, no ring), its second colour at the end (none: the lime). The words dark on a light
+// colour. A team's logo is read for weighing (centreByWeight: the logo host allows it). cls: w, the wide video's
 function chipHtml(label, who, cls = '') {
-  const c = who?.color ?? '#1d1a26', a = who?.accent && who.accent.toLowerCase() !== c.toLowerCase() ? who.accent : '#82D34A'
+  const c = who?.color ?? '#1d1a26', a = who?.accent ?? '#82D34A'
   const [r, g, b] = (c.match(/^#?([0-9a-f]{6})$/i)?.[1] ?? '1d1a26').match(/../g).map(x => parseInt(x, 16) / 255)
   const ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55 ? '#0B0910' : '#fff'
-  return `<div class="chip ${cls}${who ? '' : ' bare'}" style="--c:${esc(c)};--a:${esc(a)};--ink:${ink}">${who ? `<div class="ring">${logo(who)}</div>` : ''}<div class="t"><span>${esc(label)}</span></div></div>`
+  const pic = who && !('avatar' in who) && who.logo ? `<img class="weigh" crossorigin="anonymous" src="${esc(who.logo)}" alt="">` : who ? logo(who) : ''
+  return `<div class="chip ${cls}${who ? '' : ' bare'}" style="--c:${esc(c)};--a:${esc(a)};--ink:${ink}">${who ? `<div class="ring">${pic}</div>` : ''}<div class="t"><span>${esc(label)}</span></div></div>`
+}
+// A logo centred by its weight, not its edges: shifted so most of what's drawn (its pixels by how solid they are) sits in
+// the ring's middle — a logo whose lettering or stick runs off one side otherwise looks off centre (the user's pick,
+// mockups/youtube-chip-teams.html). Worked out once a logo.
+const weights = {}
+function centreByWeight(img) {
+  if (!img.naturalWidth) return
+  if (!(img.src in weights)) {
+    const w = Math.min(img.naturalWidth, 256), h = Math.max(1, Math.round(img.naturalHeight * w / img.naturalWidth))
+    const cv = Object.assign(document.createElement('canvas'), { width: w, height: h }), cx = cv.getContext('2d')
+    cx.drawImage(img, 0, 0, w, h)
+    let d
+    try { d = cx.getImageData(0, 0, w, h).data } catch { weights[img.src] = [0, 0]; return }
+    let s = 0, sx = 0, sy = 0
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = d[(y * w + x) * 4 + 3]; s += a; sx += a * x; sy += a * y }
+    weights[img.src] = s ? [(sx / s / w - 0.5) * 100, (sy / s / h - 0.5) * 100] : [0, 0]
+  }
+  const [dx, dy] = weights[img.src]
+  img.style.transform = `translate(${-dx}%, ${-dy}%)`
 }
 
 // upright: a play's frame — the league and its matchup over the picture, the play's name under it; a series' Top 10:
@@ -222,6 +248,7 @@ window.shot = async (scene, game, t) => {
     else if (scene === 'chip') root.innerHTML = `<div class="layer">${chipHtml(game.label, game.who, 'w')}</div>`
     else root.innerHTML = coverHtml(job.games[game])
     await Promise.all([...root.querySelectorAll('img')].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok })))
+    root.querySelectorAll('img.weigh').forEach(centreByWeight)
     await document.fonts.ready
   }
   if (scene === 'intro') {
