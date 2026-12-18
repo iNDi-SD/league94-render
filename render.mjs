@@ -8,7 +8,7 @@
 // the site's name and address: mockups/youtube-outro.html), the theme fading out under it.
 import { spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -27,9 +27,10 @@ const FPS = 53693175 / 896040
 const VIDEO = ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '4M', '-maxrate', '6M', '-bufsize', '8M', '-pix_fmt', 'yuv420p', '-r', String(FPS)]
 const AUDIO = ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
 const PICTURE = 'scale=1280:1120:flags=neighbor,scale=1440:1080:flags=area,pad=1920:1080:240:0:black'
-// A clip's shape: its picture and where its label goes. Wide: the label in the top corner; upright (the vertical cut,
-// 1080 × 1920): the picture 4:3 across the width at 560 down, under the scene page's frame (the label in it)
-const WIDE = { picture: PICTURE, label: '264:28' }
+// A clip's shape: its picture and where its chip goes (the scene page draws it full size, see-through around it). Wide:
+// the chip in the picture's top corner; upright (the vertical cut, 1080 × 1920): the picture 4:3 across the width at
+// 560 down, under the scene page's frame (the chip in it)
+const WIDE = { picture: PICTURE, label: '0:0' }
 const UPRIGHT = { picture: 'scale=1280:1120:flags=neighbor,scale=1080:810:flags=area,pad=1080:1920:0:560:black', label: '0:0' }
 const RAW_FRAME = 1280 * 224 * 3
 const HOLD = 1.5
@@ -59,7 +60,6 @@ async function download(url, file, headers) {
   if (!res.ok) throw new Error(`download ${file}: ${res.status}`)
   await writeFile(file, new Uint8Array(await res.arrayBuffer()))
 }
-const art = (file, params) => download(`${SITE}/api/youtube/art?${new URLSearchParams(params)}`, file, { 'x-render-secret': SECRET })
 
 // (any one step stopped after 10 minutes: a stall fails the video, with why, instead of holding the run for hours)
 const STEP_LIMIT = 10 * 60_000
@@ -75,6 +75,26 @@ function run(cmd, args, { stdin } = {}) {
   return stdin ? { p, done } : done
 }
 const ffmpeg = args => run(FFMPEG, ['-loglevel', 'error', '-y', ...args])
+
+// A finished video's sound brought to YouTube's own level (−14 LUFS), peaks held under −1 dB: YouTube plays it as it
+// is, on every device (quieter, it was turned up by each player its own way — one Short much louder than the next,
+// 2026-12-18). Measured, then the gain (the picture copied as it is).
+const LOUDNESS = -14
+async function louden(file) {
+  let err = ''
+  await new Promise((ok, fail) => {
+    const p = spawn(FFMPEG, ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', 'ebur128', '-f', 'null', '-'])
+    p.stderr.on('data', d => { err = (err + d).slice(-4000) })
+    p.on('error', fail)
+    p.on('close', code => code === 0 ? ok() : fail(new Error('loudness measure failed')))
+  })
+  const now = Number(err.match(/Integrated loudness:\s+I:\s+(-?[\d.]+) LUFS/)?.[1])
+  if (!Number.isFinite(now) || now < -70) return   // (silence: nothing to bring up)
+  const out = file.replace(/\.mp4$/, '-loud.mp4')
+  await ffmpeg(['-i', file, '-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-af', `volume=${(LOUDNESS - now).toFixed(2)}dB,alimiter=limit=0.891:level=0`,
+    ...AUDIO, '-movflags', '+faststart', out])
+  await rename(out, file)
+}
 async function duration(file) {
   let out = ''
   await new Promise((ok, fail) => {
@@ -355,6 +375,7 @@ async function finishVideo(dir, name, parts, tails) {
     // (a limiter last: a whoosh, a goal's roar and the music together would clip)
     `${horns}[1:a]aresample=48000,volume=${MUSIC_VOLUME},afade=t=out:st=${(at(parts.length) - 3).toFixed(2)}:d=3[m];[0:a][m]${tails.map((_, i) => `[h${i}]`).join('')}amix=inputs=${tails.length + 2}:duration=first:normalize=0,alimiter=limit=0.89:level=0[a]`,
     '-map', '0:v', '-map', '[a]', '-c:v', 'copy', ...AUDIO, '-movflags', '+faststart', file])
+  await louden(file)
   return { file, at }
 }
 
@@ -384,8 +405,8 @@ async function setup(job, files) {
 }
 
 // A shape's pieces (wide: the video and the X cut; upright: the vertical cut, the Shorts): each matchup's cover held
-// (a still part), sliding out over its first clip and in over the clip before; and a play's clip with its label (just
-// what the play is: the reel's title before its period and time — wide, the site's corner label; upright, the scene
+// (a still part), sliding out over its first clip and in over the clip before; and a play's clip with its chip (the
+// site's words for the play, in the colours of the side that made it — wide, the scene page's chip scene; upright, the scene
 // page's frame around the picture). A play's clips come from its game's highlights.bin, downloaded as <game id>.bin.
 function makeLook({ dir, con, port, rom, whoosh, segs }, scx, pre, shape) {
   const covers = {}, holds = {}
@@ -399,9 +420,9 @@ function makeLook({ dir, con, port, rom, whoosh, segs }, scx, pre, shape) {
   // (frame: more for the upright frame — a Top 10's countdown number and game)
   const playClip = async (mi, play, out, { reveal, next, frame }) => {
     segs[play.game_id] ??= readHighlights(await readFile(join(dir, `${play.game_id}.bin`)))
-    const label = join(dir, 'label.png'), t = play.title.split(' · ')[0]
-    if (shape === WIDE) await art(label, { kind: 'label', t })
-    else await writeFile(label, await scx.shot('frame', { mi, label: t, ...frame }, 0, true))
+    // (its chip: the site's words for it and the side that made it; a site from before chips, the reel's title)
+    const label = join(dir, 'label.png'), chip = { label: play.chip ?? play.title.split(' · ')[0], who: play.who ?? null }
+    await writeFile(label, await scx.shot(shape === WIDE ? 'chip' : 'frame', shape === WIDE ? chip : { mi, ...chip, ...frame }, 0, true))
     return clip(dir, con, port, rom, segs[play.game_id][play.clip], play, label, whoosh, out, {
       shape,
       reveal: reveal ? { frames: await cover('out', mi) } : null,
@@ -691,6 +712,7 @@ async function series(job) {
     const list = join(dir, 'parts.txt'), video = join(dir, 'video.mp4')
     await writeFile(list, parts.map(p => `file '${p.replaceAll('\\', '/')}'`).join('\n'))
     await ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', video])
+    await louden(video)
     const chapters = job.games.map((g, i) => ({ game_id: g.id, start: i ? Math.round(at(starts[i])) : 0 }))
     const description = [`View Bracket ${job.league.bracket}`, '', FOOTER, '', '#NHL94 #NHL #esports', '',
       ...chapters.map((c, i) => `${clock(c.start)} Game ${i + 1}`)].join('\n')

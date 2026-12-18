@@ -13,8 +13,9 @@
                site's name and address (mockups/youtube-outro.html, B)
   Opened at 540 × 960 instead (1080 × 1920, the vertical cut for TikTok: mockups/youtube-vertical.html) the same
   scenes are drawn upright (the root's class v), and one more:
-    frame      a play's frame: the league and the matchup above the game's picture, the play's name below; see-through
-               where the picture goes (render.mjs lays the game under it). game: { mi, label }
+    frame      a play's frame: the league and the matchup above the game's picture, the play's chip below; see-through
+               where the picture goes (render.mjs lays the game under it). game: { mi, label, who }
+  And wide: chip — a play's chip alone in the picture's top-left (see-through around it). game: { label, who }
 -->
 <style>
   * { box-sizing: border-box; margin: 0; }
@@ -104,7 +105,22 @@
   .frame .mt .vs { font-size: 36px; white-space: nowrap; }
   .frame .num { position: absolute; left: 32px; top: 776px; font-size: 104px; line-height: 1; color: #82D34A; }
   .frame .sub { position: absolute; left: 32px; top: 892px; font-size: 22px; letter-spacing: .2em; color: rgba(255,255,255,.75); }
-  .frame .tag { position: absolute; left: 32px; top: 712px; padding: 8px 20px; border-radius: 8px; background: rgba(11,9,16,.85); border-left: 6px solid #82D34A; font-size: 22px; letter-spacing: .06em; }
+
+  /* a play's chip (League 94's mockups/youtube-chips.html, B): the side that made the play — its colour on the covers'
+     115° slant, its second colour the slant's edge, its logo (or the coach's avatar) in a white ring leading. Wide: the
+     picture's top-left, over the crowd; upright: centred under the picture */
+  /* (--k: 1 wide, 2 upright — the two pages' pixels are a half and a whole of the video's) */
+  .chip { position: absolute; display: flex; align-items: center; white-space: nowrap; filter: drop-shadow(0 calc(var(--k) * 3px) calc(var(--k) * 5px) rgba(0,0,0,.45)); }
+  .chip .ring { width: var(--lg); height: var(--lg); border-radius: 50%; background: #0B0910; border: calc(var(--k) * 2px) solid #fff; position: relative; z-index: 1; flex: none;
+    display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .chip .ring img, .chip .ring .abv { width: 86%; height: 86%; object-fit: contain; display: flex; align-items: center; justify-content: center; font-size: calc(var(--lg) * .3); }
+  .chip .ring .av { width: 100%; height: 100%; border: none; box-shadow: none; font-size: calc(var(--lg) * .45); }
+  .chip .t { position: relative; font-size: var(--fs); line-height: 1.15; letter-spacing: .01em; padding: calc(var(--k) * 5px) calc(var(--k) * 17px) calc(var(--k) * 5px) calc(var(--lg) * .3 + var(--k) * 10px); margin-left: calc(var(--lg) * -.3); }
+  .chip.bare .t { margin-left: 0; padding-left: calc(var(--k) * 17px); }
+  .chip .t::before { content: ''; position: absolute; inset: 0; background: var(--c); transform: skewX(-25deg); transform-origin: 0 100%; box-shadow: calc(var(--k) * 4px) 0 0 var(--a); }
+  .chip .t span { position: relative; color: var(--ink); }
+  .chip.w { left: 132px; top: 12px; --k: 1; --lg: 50px; --fs: 21px; }
+  .frame .chip { left: 270px; top: 712px; transform: translateX(-50%); --k: 2; --lg: 84px; --fs: 34px; }
 </style>
 </head>
 <body>
@@ -152,13 +168,22 @@ function coverAnims(el, tIn, tOut) {
     at(h, [home, off(1)], tOut, T.reveal, SNAP_OUT, true)
   }
 }
+// A play's chip: its words on the colour of the side that made it (who: as a cover draws a side; none — a post whose end
+// is unknown — the dark plate, no ring). The words dark on a light colour. cls: w, the wide video's
+function chipHtml(label, who, cls = '') {
+  const c = who?.color ?? '#1d1a26', a = who?.accent && who.accent.toLowerCase() !== c.toLowerCase() ? who.accent : '#82D34A'
+  const [r, g, b] = (c.match(/^#?([0-9a-f]{6})$/i)?.[1] ?? '1d1a26').match(/../g).map(x => parseInt(x, 16) / 255)
+  const ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55 ? '#0B0910' : '#fff'
+  return `<div class="chip ${cls}${who ? '' : ' bare'}" style="--c:${esc(c)};--a:${esc(a)};--ink:${ink}">${who ? `<div class="ring">${logo(who)}</div>` : ''}<div class="t"><span>${esc(label)}</span></div></div>`
+}
+
 // upright: a play's frame — the league and its matchup over the picture, the play's name under it; a series' Top 10:
 // its countdown number big under that, with the game it's from (num, sub)
-function frameHtml({ mi, label, num, sub }) {
+function frameHtml({ mi, label, who, num, sub }) {
   const g = job.games[mi], nm = t => `<span class="nm">${esc(t.coach)}</span>`
   return `<div class="layer frame"><div class="band t"></div><div class="band b"></div><div class="lg">${esc(job.league.toUpperCase())}</div>
     <div class="mt">${logo(g.away)}${nm(g.away)}<span class="vs">${esc(g.big)}</span>${nm(g.home)}${logo(g.home)}</div>
-    <div class="tag">${esc(String(label).toUpperCase())}</div>
+    ${chipHtml(label, who)}
     ${num ? `<div class="num">${esc(num)}</div><div class="sub">${esc(String(sub ?? '').toUpperCase())}</div>` : ''}</div>`
 }
 
@@ -194,6 +219,7 @@ window.shot = async (scene, game, t) => {
         <div class="layer end"><div class="shade"></div><div class="name"><div class="ek">THANKS FOR WATCHING</div>
           <div class="word">LEAGUE <span>94</span></div><div class="url">LEAGUE94.COM</div><div class="tag">PLAY · WATCH LIVE · JOIN THE LEAGUE</div></div></div>`
     } else if (scene === 'frame') root.innerHTML = frameHtml(game)
+    else if (scene === 'chip') root.innerHTML = `<div class="layer">${chipHtml(game.label, game.who, 'w')}</div>`
     else root.innerHTML = coverHtml(job.games[game])
     await Promise.all([...root.querySelectorAll('img')].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok })))
     await document.fonts.ready
