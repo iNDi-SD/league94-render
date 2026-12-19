@@ -71,40 +71,49 @@
   .end .url { display: inline-block; margin-top: 20px; font-size: 26px; letter-spacing: .14em; color: #0B0910; background: #fff; padding: 6px 16px; }
   .end .tag { margin-top: 16px; font-size: 15px; letter-spacing: .2em; color: rgba(255,255,255,.8); }
 
-  /* ── upright (.v, 540 × 960): mockups/youtube-vertical.html at twice its size. TikTok's own buttons sit down the right
-     (from about 46% down) and its caption across the bottom fifth: nothing of ours goes there ── */
+  /* ── upright (.v, 540 × 960): mockups/youtube-vertical.html at twice its size. Everything that matters stays in the
+     safe area (mockups/youtube-shorts-safe.html): 64 in from each side — X, TikTok and Instagram zoom the video to fill
+     a tall phone, cutting its sides (a 21:9 screen: 64) — below the apps' top buttons (100) and above their caption
+     (720) ── */
   .v .shade { background: linear-gradient(180deg, rgba(11,9,16,.2) 0, rgba(11,9,16,.9) 28%, rgba(11,9,16,.9) 66%, rgba(11,9,16,.2) 100%); }
-  .v .ck { left: 40px; top: 330px; font-size: 18px; }
-  .v .c1 { left: 36px; top: 356px; font-size: 104px; }
-  .v .c2 { left: 36px; top: 452px; font-size: 80px; }
-  .v .cd { left: 40px; top: 542px; font-size: 24px; }
+  .v .ck { left: 64px; top: 330px; font-size: 16px; letter-spacing: .24em; }
+  .v .c1 { left: 60px; top: 356px; font-size: 96px; }
+  .v .c2 { left: 60px; top: 446px; font-size: 60px; }
+  .v .cd { left: 64px; top: 524px; font-size: 22px; }
   .v .half.a { clip-path: polygon(0 0, 100% 0, 100% calc(40% + 3px), 0 calc(52% + 3px)); }
   .v .half.h { clip-path: polygon(0 52%, 100% 40%, 100% 100%, 0 100%); }
   .v .side { left: 0; right: 0; width: auto; transform: none; }
   .v .half.a .side { top: 152px; left: 0; } .v .half.h .side { top: 504px; right: 0; }
   .v .side img, .v .side .abv { width: 160px; margin: 0 auto; }
   .v .side .av { width: 160px; font-size: 72px; }
-  .v .side .coach { font-size: 30px; }
-  .v .mid .top { top: 12%; font-size: 16px; }
+  .v .side .coach { font-size: 30px; margin: 10px 64px 0; }
+  .v .mid .top { top: 104px; font-size: 15px; letter-spacing: .22em; line-height: 1.6; }
+  .v .mid .top i { display: block; font-style: normal; font-size: 13px; color: rgba(255,255,255,.8); }
   .v .mid .score { top: 46%; }
   .v .mid .big { font-size: 68px; }
   .v .mid .sm { font-size: 18px; }
   .v .end .word { font-size: 92px; }
   .v .end .word span { display: block; }
-  .v .end .ek { font-size: 18px; }
+  .v .end .ek { font-size: 16px; letter-spacing: .24em; }
   .v .end .url { font-size: 24px; }
-  .v .end .tag { font-size: 16px; }
-  /* a play's frame: bands above and below the picture (540 × 405 at 280), see-through between */
-  .frame .band { position: absolute; left: 0; right: 0; background: #0B0910; }
-  .frame .band.t { top: 0; height: 280px; background: radial-gradient(ellipse at 50% 100%, #2A2339, #0B0910 75%); }
-  .frame .band.b { top: 685px; bottom: 0; background: radial-gradient(ellipse at 50% 0%, #2A2339, #0B0910 75%); }
-  .frame .lg { position: absolute; left: 0; right: 0; top: 124px; text-align: center; font-size: 16px; letter-spacing: .25em; color: #82D34A; }
-  .frame .mt { position: absolute; left: 24px; right: 24px; top: 168px; display: flex; align-items: center; justify-content: center; gap: 16px; }
-  .frame .mt img, .frame .mt .av, .frame .mt .abv { width: 68px; height: 68px; object-fit: contain; font-size: 24px; display: flex; align-items: center; justify-content: center; }
-  .frame .mt .nm { font-size: 22px; color: rgba(255,255,255,.85); max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .frame .mt .vs { font-size: 36px; white-space: nowrap; }
-  .frame .num { position: absolute; left: 32px; top: 776px; font-size: 104px; line-height: 1; color: #82D34A; }
-  .frame .sub { position: absolute; left: 32px; top: 892px; font-size: 22px; letter-spacing: .2em; color: rgba(255,255,255,.75); }
+  .v .end .tag { font-size: 15px; letter-spacing: .16em; line-height: 1.6; }
+  .v .end .tag i { display: block; font-style: normal; }
+  i { font-style: normal; } .v .dot { display: none; }
+  /* a play's frame: the background all round, see-through where the picture goes (412 × 309 at 64, 258 — inside the
+     safe area, so the game's own clock and score in its corners stay in view; render.mjs's UPRIGHT puts it there) */
+  .frame .bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 40%, #2A2339, #0B0910 75%);
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 540 960' preserveAspectRatio='none'%3E%3Cpath fill-rule='evenodd' d='M0 0H540V960H0Z M72 258H468A8 8 0 0 1 476 266V559A8 8 0 0 1 468 567H72A8 8 0 0 1 64 559V266A8 8 0 0 1 72 258Z'/%3E%3C/svg%3E");
+    -webkit-mask-size: 100% 100%; }
+  /* the matchup over it: the league, then each side's logo over its coach's name (14 characters at most), the score between */
+  .frame .lg { position: absolute; left: 0; right: 0; top: 112px; text-align: center; font-size: 14px; letter-spacing: .22em; color: #82D34A; white-space: nowrap; }
+  .frame .mt { position: absolute; left: 64px; right: 64px; top: 140px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+  .frame .sd { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; align-self: stretch; }
+  .frame .mt img, .frame .mt .av, .frame .mt .abv { width: 64px; height: 64px; object-fit: contain; font-size: 22px; display: flex; align-items: center; justify-content: center; }
+  .frame .mt .nm { font-size: 17px; color: rgba(255,255,255,.85); max-width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .frame .mt .vs { font-size: 32px; white-space: nowrap; margin-bottom: 26px; }
+  /* a Top 10 play: its number a tab on the picture's top-left corner, the game it's from at its top-right */
+  .frame .num { position: absolute; left: 64px; top: 258px; font-size: 64px; line-height: 1; color: #82D34A; background: #0B0910; padding: 4px 14px 6px; border-radius: 8px 0 10px 0; }
+  .frame .sub { position: absolute; left: 64px; right: 64px; top: 270px; text-align: right; padding-right: 10px; font-size: 16px; letter-spacing: .2em; color: #fff; text-shadow: 0 2px 4px #000; }
 
   /* a play's chip (League 94's mockups/youtube-chips.html, B; every team: mockups/youtube-chip-teams.html): the side
      that made the play — its colour on the covers' 115° slant, ending in a white stripe and its second colour; its logo
@@ -125,7 +134,8 @@
     background: linear-gradient(90deg, var(--c) 0 calc(100% - var(--k) * 12px), #fff calc(100% - var(--k) * 12px) calc(100% - var(--k) * 9px), var(--a) calc(100% - var(--k) * 9px)); }
   .chip .t span { position: relative; color: var(--ink); }
   .chip.w { left: 132px; top: 12px; --k: 1; --lg: 50px; --fs: 21px; }
-  .frame .chip { left: 270px; top: 712px; transform: translateX(-50%); --k: 2; --lg: 84px; --fs: 34px; }
+  .frame .chip { left: 270px; top: 600px; transform: translateX(-50%); --k: 2; --lg: 76px; --fs: 30px; }
+  .frame .chip .t { padding-right: 48px; }
 </style>
 </head>
 <body>
@@ -150,13 +160,18 @@ const logo = t => 'avatar' in t
 function at(el, frames, start, dur, easing = 'ease-out', out = false) {
   anims.push(el.animate(frames, { delay: start * 1000, duration: dur * 1000, easing, fill: out ? 'forwards' : 'both' }))
 }
+// "A · B" on one line wide, on two upright (the second line's own <i>; the dot shown only wide)
+function twoLines(text) {
+  const at = text.indexOf(' · ')
+  return at < 0 ? esc(text) : `${esc(text.slice(0, at))}<i><span class="dot"> · </span>${esc(text.slice(at + 3))}</i>`
+}
 function coverHtml(g) {
   // (both teams the same colour: home a shade darker so the split still shows, as the box score's card does)
   const away = g.away.color ?? '#2b2d31', home = g.home.color ?? '#2b2d31'
   const fill = { a: away, h: home.toLowerCase() === away.toLowerCase() ? `color-mix(in srgb, ${home} 70%, #000)` : home }
   const side = (t, k) => `<div class="half ${k}" style="background:${esc(fill[k])}"><div class="vig"></div><div class="side">${logo(t)}<div class="coach">${esc(t.coach)}</div></div></div>`
   return `<div class="layer cover">${side(g.away, 'a')}${side(g.home, 'h')}
-    <div class="mid"><div class="top">${esc(g.top.toUpperCase())}</div><div class="score"><div class="big">${esc(g.big)}</div><div class="sm">${esc(g.sm.toUpperCase())}</div></div></div></div>`
+    <div class="mid"><div class="top">${twoLines(g.top.toUpperCase())}</div><div class="score"><div class="big">${esc(g.big)}</div><div class="sm">${esc(g.sm.toUpperCase())}</div></div></div></div>`
 }
 // a cover sliding in from `tIn`, held, or sliding out from `tOut` (null: not that move); upright, up and down
 function coverAnims(el, tIn, tOut) {
@@ -204,11 +219,12 @@ function centreByWeight(img) {
 }
 
 // upright: a play's frame — the league and its matchup over the picture, the play's name under it; a series' Top 10:
-// its countdown number big under that, with the game it's from (num, sub)
+// its countdown number on the picture's corner, with the game it's from (num, sub)
 function frameHtml({ mi, label, who, num, sub }) {
-  const g = job.games[mi], nm = t => `<span class="nm">${esc(t.coach)}</span>`
-  return `<div class="layer frame"><div class="band t"></div><div class="band b"></div><div class="lg">${esc(job.league.toUpperCase())}</div>
-    <div class="mt">${logo(g.away)}${nm(g.away)}<span class="vs">${esc(g.big)}</span>${nm(g.home)}${logo(g.home)}</div>
+  const g = job.games[mi]
+  const sd = t => `<div class="sd">${logo(t)}<span class="nm">${esc(t.coach.length > 14 ? `${t.coach.slice(0, 14)}…` : t.coach)}</span></div>`
+  return `<div class="layer frame"><div class="bg"></div><div class="lg">${esc(job.league.toUpperCase())}</div>
+    <div class="mt">${sd(g.away)}<span class="vs">${esc(g.big)}</span>${sd(g.home)}</div>
     ${chipHtml(label, who)}
     ${num ? `<div class="num">${esc(num)}</div><div class="sub">${esc(String(sub ?? '').toUpperCase())}</div>` : ''}</div>`
 }
@@ -243,7 +259,7 @@ window.shot = async (scene, game, t) => {
     } else if (scene === 'end') {
       root.innerHTML = `${wallHtml(' clear')}
         <div class="layer end"><div class="shade"></div><div class="name"><div class="ek">THANKS FOR WATCHING</div>
-          <div class="word">LEAGUE <span>94</span></div><div class="url">LEAGUE94.COM</div><div class="tag">PLAY · WATCH LIVE · JOIN THE LEAGUE</div></div></div>`
+          <div class="word">LEAGUE <span>94</span></div><div class="url">LEAGUE94.COM</div><div class="tag">PLAY · WATCH LIVE<i><span class="dot"> · </span>JOIN THE LEAGUE</i></div></div></div>`
     } else if (scene === 'frame') root.innerHTML = frameHtml(game)
     else if (scene === 'chip') root.innerHTML = `<div class="layer">${chipHtml(game.label, game.who, 'w')}</div>`
     else root.innerHTML = coverHtml(job.games[game])
