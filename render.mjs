@@ -28,10 +28,10 @@ const VIDEO = ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '4M', '-maxrate
 const AUDIO = ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
 const PICTURE = 'scale=1280:1120:flags=neighbor,scale=1440:1080:flags=area,pad=1920:1080:240:0:black'
 // A clip's shape: its picture and where its chip goes (the scene page draws it full size, see-through around it). Wide:
-// the chip in the picture's top corner; upright (the Shorts, 1080 × 1920): the picture 4:3, 824 wide at 128, 516 —
-// inside the apps' safe area, so its own clock and score stay in view — under the scene page's frame (the chip in it)
+// the chip in the picture's top corner; upright (the Shorts, 1080 × 1920): the picture 4:3 across the width at 444 down
+// (a tall phone cuts its edges: the play stays big), under the scene page's frame (the chip in it)
 const WIDE = { picture: PICTURE, label: '0:0' }
-const UPRIGHT = { picture: 'scale=1280:1120:flags=neighbor,scale=824:618:flags=area,pad=1080:1920:128:516:black', label: '0:0' }
+const UPRIGHT = { picture: 'scale=1280:1120:flags=neighbor,scale=1080:810:flags=area,pad=1080:1920:0:444:black', label: '0:0' }
 const RAW_FRAME = 1280 * 224 * 3
 const HOLD = 1.5
 const MUSIC_VOLUME = 0.2    // the theme under everything, on a loop: never silent, the game's sound on top

@@ -99,21 +99,21 @@
   .v .end .tag { font-size: 15px; letter-spacing: .16em; line-height: 1.6; }
   .v .end .tag i { display: block; font-style: normal; }
   i { font-style: normal; } .v .dot { display: none; }
-  /* a play's frame: the background all round, see-through where the picture goes (412 × 309 at 64, 258 — inside the
-     safe area, so the game's own clock and score in its corners stay in view; render.mjs's UPRIGHT puts it there) */
-  .frame .bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 40%, #2A2339, #0B0910 75%);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 540 960' preserveAspectRatio='none'%3E%3Cpath fill-rule='evenodd' d='M0 0H540V960H0Z M72 258H468A8 8 0 0 1 476 266V559A8 8 0 0 1 468 567H72A8 8 0 0 1 64 559V266A8 8 0 0 1 72 258Z'/%3E%3C/svg%3E");
-    -webkit-mask-size: 100% 100%; }
+  /* a play's frame: bands above and below the picture (full width, 540 × 405 at 222 — render.mjs's UPRIGHT puts it
+     there; a tall phone cuts its edges, the user's call: the play big), see-through between */
+  .frame .band { position: absolute; left: 0; right: 0; }
+  .frame .band.t { top: 0; height: 222px; background: radial-gradient(ellipse at 50% 100%, #2A2339, #0B0910 75%); }
+  .frame .band.b { top: 627px; bottom: 0; background: radial-gradient(ellipse at 50% 0%, #2A2339, #0B0910 75%); }
   /* the matchup over it: the league, then each side's logo over its coach's name (14 characters at most), the score between */
-  .frame .lg { position: absolute; left: 0; right: 0; top: 112px; text-align: center; font-size: 14px; letter-spacing: .22em; color: #82D34A; white-space: nowrap; }
-  .frame .mt { position: absolute; left: 64px; right: 64px; top: 140px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+  .frame .lg { position: absolute; left: 0; right: 0; top: 104px; text-align: center; font-size: 14px; letter-spacing: .22em; color: #82D34A; white-space: nowrap; }
+  .frame .mt { position: absolute; left: 64px; right: 64px; top: 128px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
   .frame .sd { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; align-self: stretch; }
-  .frame .mt img, .frame .mt .av, .frame .mt .abv { width: 64px; height: 64px; object-fit: contain; font-size: 22px; display: flex; align-items: center; justify-content: center; }
+  .frame .mt img, .frame .mt .av, .frame .mt .abv { width: 56px; height: 56px; object-fit: contain; font-size: 20px; display: flex; align-items: center; justify-content: center; }
   .frame .mt .nm { font-size: 17px; color: rgba(255,255,255,.85); max-width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .frame .mt .vs { font-size: 32px; white-space: nowrap; margin-bottom: 26px; }
-  /* a Top 10 play: its number a tab on the picture's top-left corner, the game it's from at its top-right */
-  .frame .num { position: absolute; left: 64px; top: 258px; font-size: 64px; line-height: 1; color: #82D34A; background: #0B0910; padding: 4px 14px 6px; border-radius: 8px 0 10px 0; }
-  .frame .sub { position: absolute; left: 64px; right: 64px; top: 270px; text-align: right; padding-right: 10px; font-size: 16px; letter-spacing: .2em; color: #fff; text-shadow: 0 2px 4px #000; }
+  /* a Top 10 play: its number a tab hanging from the picture's top edge, inside the safe area; the game it's from at the right */
+  .frame .num { position: absolute; left: 64px; top: 222px; font-size: 64px; line-height: 1; color: #82D34A; background: #0B0910; padding: 4px 14px 6px; border-radius: 0 0 10px 10px; }
+  .frame .sub { position: absolute; left: 64px; right: 64px; top: 234px; text-align: right; font-size: 16px; letter-spacing: .2em; color: #fff; text-shadow: 0 2px 4px #000; }
 
   /* a play's chip (League 94's mockups/youtube-chips.html, B; every team: mockups/youtube-chip-teams.html): the side
      that made the play — its colour on the covers' 115° slant, ending in a white stripe and its second colour; its logo
@@ -134,7 +134,7 @@
     background: linear-gradient(90deg, var(--c) 0 calc(100% - var(--k) * 12px), #fff calc(100% - var(--k) * 12px) calc(100% - var(--k) * 9px), var(--a) calc(100% - var(--k) * 9px)); }
   .chip .t span { position: relative; color: var(--ink); }
   .chip.w { left: 132px; top: 12px; --k: 1; --lg: 50px; --fs: 21px; }
-  .frame .chip { left: 270px; top: 600px; transform: translateX(-50%); --k: 2; --lg: 76px; --fs: 30px; }
+  .frame .chip { left: 270px; top: 642px; transform: translateX(-50%); --k: 2; --lg: 76px; --fs: 30px; }
   .frame .chip .t { padding-right: 48px; }
 </style>
 </head>
@@ -223,7 +223,7 @@ function centreByWeight(img) {
 function frameHtml({ mi, label, who, num, sub }) {
   const g = job.games[mi]
   const sd = t => `<div class="sd">${logo(t)}<span class="nm">${esc(t.coach.length > 14 ? `${t.coach.slice(0, 14)}…` : t.coach)}</span></div>`
-  return `<div class="layer frame"><div class="bg"></div><div class="lg">${esc(job.league.toUpperCase())}</div>
+  return `<div class="layer frame"><div class="band t"></div><div class="band b"></div><div class="lg">${esc(job.league.toUpperCase())}</div>
     <div class="mt">${sd(g.away)}<span class="vs">${esc(g.big)}</span>${sd(g.home)}</div>
     ${chipHtml(label, who)}
     ${num ? `<div class="num">${esc(num)}</div><div class="sub">${esc(String(sub ?? '').toUpperCase())}</div>` : ''}</div>`
