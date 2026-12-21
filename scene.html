@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&display=swap" rel="stylesheet">
 <!--
-  The weekly video's moving pictures (League 94's mockups/youtube-intro.html, title C): render.mjs opens this at
+  The weekly video's moving pictures: render.mjs opens this at
   960 × 540 (drawn at 2×: 1920 × 1080), calls setup(job) once, then shot(scene, game, t) for each frame:
     intro      the week's teams as a wall of logos, the title, the wall splitting as game 0's cover slides in (opaque)
     hold       a game's cover, still, with its score
     in / out   a game's cover sliding in / out (transparent around it: laid over the clips)
     end        the end screen: the wall flying back in over the last clip (transparent until it's closed), then the
-               site's name and address (mockups/youtube-outro.html, B)
-  Opened at 540 × 960 instead (1080 × 1920, the vertical cut for TikTok: mockups/youtube-vertical.html) the same
+               site's name and address
+  Opened at 540 × 960 instead (1080 × 1920, the vertical cut for TikTok) the same
   scenes are drawn upright (the root's class v), and one more:
     frame      a play's frame: the league and the matchup above the game's picture, the play's chip below; see-through
                where the picture goes (render.mjs lays the game under it). game: { mi, label, who }
@@ -60,7 +60,7 @@
   .mid .big { font-size: 66px; line-height: 1; text-shadow: 0 3px 8px rgba(0,0,0,.6); white-space: nowrap; }
   .mid .sm { font-size: 15px; letter-spacing: .2em; margin-top: 8px; text-shadow: 0 2px 4px rgba(0,0,0,.6); }
 
-  /* the end screen (mockups/youtube-outro.html, B · centred): the wall again, dimmed, the site's name in the middle */
+  /* the end screen: the wall again, dimmed, the site's name in the middle */
   .wall.clear { background: none; }
   .wall .bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, #2A2339, #0B0910 75%); }
   .end .shade { background: radial-gradient(ellipse at 50% 50%, rgba(11,9,16,.9) 0 38%, rgba(11,9,16,.55) 100%); }
@@ -71,8 +71,8 @@
   .end .url { display: inline-block; margin-top: 20px; font-size: 26px; letter-spacing: .14em; color: #0B0910; background: #fff; padding: 6px 16px; }
   .end .tag { margin-top: 16px; font-size: 15px; letter-spacing: .2em; color: rgba(255,255,255,.8); }
 
-  /* ── upright (.v, 540 × 960): mockups/youtube-vertical.html at twice its size. Everything that matters stays in the
-     safe area (mockups/youtube-shorts-safe.html): 64 in from each side — X, TikTok and Instagram zoom the video to fill
+  /* ── upright (.v, 540 × 960). Everything that matters stays in the
+     safe area: 64 in from each side — X, TikTok and Instagram zoom the video to fill
      a tall phone, cutting its sides (a 21:9 screen: 64) — below the apps' top buttons (100) and above their caption
      (720) ── */
   .v .shade { background: linear-gradient(180deg, rgba(11,9,16,.2) 0, rgba(11,9,16,.9) 28%, rgba(11,9,16,.9) 66%, rgba(11,9,16,.2) 100%); }
@@ -115,7 +115,7 @@
   .frame .num { position: absolute; left: 64px; top: 222px; font-size: 64px; line-height: 1; color: #82D34A; background: #0B0910; padding: 4px 14px 6px; border-radius: 0 0 10px 10px; }
   .frame .sub { position: absolute; left: 64px; right: 64px; top: 234px; text-align: right; font-size: 16px; letter-spacing: .2em; color: #fff; text-shadow: 0 2px 4px #000; }
 
-  /* a play's chip (League 94's mockups/youtube-chips.html, B; every team: mockups/youtube-chip-teams.html): the side
+  /* a play's chip: the side
      that made the play — its colour on the covers' 115° slant, ending in a white stripe and its second colour; its logo
      (or the coach's avatar) on white in a ring of its colour, over the plate (the plate runs on under it). Wide: the
      picture's top-left, over the crowd; upright: centred under the picture */
@@ -141,7 +141,7 @@
 <body>
 <div id="root" class="layer"></div>
 <script>
-// The timings (seconds; mockups/youtube-intro.html): the intro's own moves at half the first cut's pace
+// The timings (seconds): the intro's own moves at half the first cut's pace
 const T = { title: 1.1, split: 3.3, cover: 0.35, reveal: 0.22 }
 const S = 2
 const SNAP_IN = 'cubic-bezier(.15,.85,.25,1)', SNAP_OUT = 'cubic-bezier(.6,0,.85,.25)'
@@ -199,8 +199,8 @@ function chipHtml(label, who, cls = '') {
   return `<div class="chip ${cls}${who ? '' : ' bare'}" style="--c:${esc(c)};--a:${esc(a)};--ink:${ink}">${who ? `<div class="ring">${pic}</div>` : ''}<div class="t"><span>${esc(label)}</span></div></div>`
 }
 // A logo centred by its weight, not its edges: shifted so most of what's drawn (its pixels by how solid they are) sits in
-// the ring's middle — a logo whose lettering or stick runs off one side otherwise looks off centre (the user's pick,
-// mockups/youtube-chip-teams.html). Worked out once a logo.
+// the ring's middle — a logo whose lettering or stick runs off one side otherwise looks off centre (the user's pick).
+// Worked out once a logo.
 const weights = {}
 function centreByWeight(img) {
   if (!img.naturalWidth) return

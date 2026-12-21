@@ -1,11 +1,11 @@
 // League 94's YouTube render job: takes the next waiting video from the site, makes it, and reports back.
 // Everything private (the game, its files, the database) stays with the site: each job hands over 2-minute links.
 //   SITE=https://www.league94.com RENDER_SECRET=… [FFMPEG=ffmpeg] [CHROMIUM=path] [WORK=./work] node render.mjs
-// Weekly highlights (mockups/youtube-intro.html): the week's teams as a wall of logos under the title, the wall
+// Weekly highlights: the week's teams as a wall of logos under the title, the wall
 // splitting as the first game's cover slides in; each game's cover holding with its score, then sliding out over its
 // highlight reel (the box score's clips and labels, the game-winning goal's moments at half speed); the next game's
 // cover sliding in over the end of the last clip; a whoosh on every cover and reveal; the end screen (the wall again,
-// the site's name and address: mockups/youtube-outro.html), the theme fading out under it.
+// the site's name and address), the theme fading out under it.
 import { spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -340,7 +340,7 @@ async function intro(sc, whoosh, out) {
   await done
 }
 
-// The end screen (mockups/youtube-outro.html, B): the wall flying back in over the last clip's final frame, the
+// The end screen: the wall flying back in over the last clip's final frame, the
 // site's name landing, held, then a fade to black; a whoosh as the wall closes. Only its moves are drawn frame by frame:
 // the rest is their last frame again.
 async function endScreen(sc, last, whoosh, out, seconds = sc.lengths.end) {
@@ -515,7 +515,7 @@ async function weekly(job) {
     const chapters = job.matchups.map((m, mi) => ({ game_id: m.plays[0].game_id, start: mi ? Math.max(0, Math.round(at(starts[mi]) - sc.lengths.in)) : 0 }))
 
     // The Shorts (none when the week has them already: a Make Again of the weekly video leaves them), upright — their
-    // own scene page at 1080 × 1920, the game's picture across the width under the frame (mockups/youtube-vertical.html)
+    // own scene page at 1080 × 1920, the game's picture across the width under the frame
     const shorts = []                                     // [{ slot, file, publish_at }]
     if (job.shorts.length) {
     // Short 1, 5 plays: the week's best goal (an overtime winner first), then the game-winning goals one per pairing in
