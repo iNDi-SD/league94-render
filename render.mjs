@@ -489,7 +489,11 @@ async function weekly(job) {
       cutParts.push(cutEnd)
       const { file, at: cutAt } = await finishVideo(dir, name, cutParts, cutTails)
       log(`${name}: ${picks.length + (teaser ? 1 : 0)} plays, ${clock(cutAt(cutParts.length))}`)
-      return file
+      // its thumbnail too, the same picture: YouTube picks a Short's own frame from inside it, and some weeks that was
+      // the logo wall before the title landed (the user, 2026-12-23)
+      const thumb = join(dir, `${name}-thumb.jpg`)
+      await ffmpeg(['-i', posterPng, '-q:v', '3', thumb])
+      return { file, thumb }
     }
 
     await intro(sc, whoosh, parts[0])
@@ -537,7 +541,7 @@ async function weekly(job) {
     try {
       const vIntro = join(dir, 'v-intro.mp4'), upright = look(vsc, 'v-', UPRIGHT)
       await intro(vsc, whoosh, vIntro)
-      shorts.push({ ...job.shorts[0], file: await shortCut(upright, 'short1', vIntro, picks, teaser) })
+      shorts.push({ ...job.shorts[0], ...await shortCut(upright, 'short1', vIntro, picks, teaser) })
 
       // Shorts 2 and 3: the week's other plays (every game's, Short 1's left out) shuffled, 5 a Short, never one twice —
       // as many as there are slots and full fives. Each in the upright frame (the matchup above, the play's name under),
@@ -785,8 +789,8 @@ async function upload(made, publishAt) {
   const sent = await fetch(start.headers.get('location'), { method: 'PUT', headers: { ...auth, 'content-type': 'video/mp4', 'content-length': String(size) }, body: Readable.toWeb(createReadStream(made.video)), duplex: 'half' })
   const video = await sent.json()
   if (!sent.ok || !video.id) throw new Error(`YouTube upload failed (${sent.status}): ${JSON.stringify(video).slice(0, 200)}`)
-  // (a thumbnail that doesn't go — the channel not allowed custom ones yet — leaves YouTube's own frame; a Short has
-  // none: the Shorts feed plays rather than shows one)
+  // (a thumbnail that doesn't go leaves YouTube's own frame; Shorts 2 and 3 and a Top 10 have none: YouTube's pick of
+  // their gameplay is fine — Short 1 has its titled wall)
   if (!made.thumb) return video.id
   const thumb = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${video.id}`, { method: 'POST', headers: { ...auth, 'content-type': 'image/jpeg' }, body: await readFile(made.thumb) })
   if (!thumb.ok) log(`thumbnail not set (${thumb.status})`)
@@ -812,8 +816,14 @@ if (job.kind === 'upload') {
     const file = join(WORK, `${job.id}.mp4`)
     await mkdir(WORK, { recursive: true })
     await download(job.file, file)
+    // (a weekly Short 1 opens on its thumbnail's picture: its first frame is the thumbnail)
+    let thumb
+    if (job.short === 'short' && job.slot === 1) {
+      thumb = join(WORK, `${job.id}-thumb.jpg`)
+      await ffmpeg(['-ss', '0.1', '-i', file, '-frames:v', '1', '-q:v', '3', thumb])
+    }
     const at = later(job.publish_at)
-    const sid = await upload({ video: file, title: job.title, description: shortText(job.short, job.parent_youtube_id, job.bracket), tag: CONSOLES[job.console]?.tag ?? 'NHL 94' }, at)
+    const sid = await upload({ video: file, thumb, title: job.title, description: shortText(job.short, job.parent_youtube_id, job.bracket), tag: CONSOLES[job.console]?.tag ?? 'NHL 94' }, at)
     log(`${job.short} uploaded: https://www.youtube.com/shorts/${sid}${at ? ` (public at ${at})` : ''}`)
     await rm(file, { force: true })
     await api('finish', { id: job.id, status: at ? 'scheduled' : 'public', youtube_id: sid, title: job.title, duration: job.duration })
@@ -856,7 +866,7 @@ try {
         const at = later(s.publish_at)
         let sid = null
         if (!full) {
-          try { sid = await upload({ video: s.file, title: s.title, description: shortText(s.kind, id, job.league?.bracket), tag: made.tag }, at) } catch (err) {
+          try { sid = await upload({ video: s.file, thumb: s.thumb, title: s.title, description: shortText(s.kind, id, job.league?.bracket), tag: made.tag }, at) } catch (err) {
             if (!err.limit) throw err
             full = true
           }
