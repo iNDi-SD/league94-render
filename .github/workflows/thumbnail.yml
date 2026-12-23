@@ -1,0 +1,31 @@
+name: Set a thumbnail
+
+# By hand only: sets one video's thumbnail from thumbs/<its YouTube id>.jpg in this repo (a JPEG under 2 MB — it will
+# be public on YouTube anyway)
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: The YouTube video id (the part after watch?v= or shorts/)
+        required: true
+
+jobs:
+  thumbnail:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          VIDEO: ${{ inputs.video }}
+        run: |
+          [ -f "thumbs/$VIDEO.jpg" ] || { echo "No thumbs/$VIDEO.jpg in the repo"; exit 1; }
+          token=$(curl -s https://oauth2.googleapis.com/token -d client_id="$YT_CLIENT_ID" -d client_secret="$YT_CLIENT_SECRET" \
+            -d refresh_token="$YT_REFRESH_TOKEN" -d grant_type=refresh_token | python3 -c 'import sys, json; print(json.load(sys.stdin).get("access_token", ""))')
+          [ -n "$token" ] || { echo "YouTube sign-in refused"; exit 1; }
+          code=$(curl -s -o answer.json -w '%{http_code}' -X POST -H "Authorization: Bearer $token" -H 'Content-Type: image/jpeg' \
+            --data-binary @"thumbs/$VIDEO.jpg" "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=$VIDEO")
+          echo "YouTube answered $code"
+          [ "$code" = 200 ] || { head -c 400 answer.json; exit 1; }
