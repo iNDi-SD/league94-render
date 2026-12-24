@@ -34,11 +34,6 @@ const VIDEO = ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '4M', '-maxrate
 const ROUGH = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', '-r', String(FPS)]   // (a piece encoded again after)
 const AUDIO = ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
 const PICTURE = 'scale=1280:1120:flags=neighbor,scale=1440:1080:flags=area,pad=1920:1080:240:0:black'
-// A clip's shape: its picture and where its chip goes (the scene page draws it full size, see-through around it). Wide:
-// the chip in the picture's top corner; upright (the Shorts, 1080 × 1920): the picture 4:3 across the width at 444 down
-// (a tall phone cuts its edges: the play stays big), under the scene page's frame (the chip in it)
-const WIDE = { picture: PICTURE, label: '0:0' }
-const UPRIGHT = { picture: 'scale=1280:1120:flags=neighbor,scale=1080:810:flags=area,pad=1080:1920:0:444:black', label: '0:0' }
 const RAW_FRAME = 1280 * 224 * 3
 const HOLD = 1.5
 const MUSIC_VOLUME = 0.2    // the theme under everything, on a loop: never silent, the game's sound on top
@@ -285,7 +280,7 @@ async function overlay(sc, scene, game, dir) {
 // One clip: played in the port (picture and sound), its label in the corner, the game-winning goal's moments slowed;
 // a cover sliding out over its start (reveal) and / or the next one sliding in over its end (cover), each with a whoosh.
 // A goal's clip is played TAIL seconds further for its horn, returned as a faded tail to lay over what follows.
-async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal, cover, shape = WIDE } = {}) {
+async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal, cover } = {}) {
   const raw = join(dir, 'clip.rgb'), wav = join(dir, 'clip.wav'), CLIP_FPS = con.fps
   const extra = item.goal != null ? Math.round(TAIL * CLIP_FPS) : 0
   await con.play(port, rom, dir, seg, item, seg.start + seg.frames + extra, raw, wav)
@@ -308,12 +303,12 @@ async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal
   if (slow) {
     // (the picture: before, the slow part at half speed, after)
     const [s0, s1] = slow
-    graph = `[0:v]trim=end_frame=${frames},${shape.picture},split=3[v1][v2][v3];[v1]trim=end_frame=${s0},setpts=PTS-STARTPTS[x1];[v2]trim=start_frame=${s0}:end_frame=${s1},setpts=2*(PTS-STARTPTS)[x2];` +
+    graph = `[0:v]trim=end_frame=${frames},${PICTURE},split=3[v1][v2][v3];[v1]trim=end_frame=${s0},setpts=PTS-STARTPTS[x1];[v2]trim=start_frame=${s0}:end_frame=${s1},setpts=2*(PTS-STARTPTS)[x2];` +
       `[v3]trim=start_frame=${s1},setpts=PTS-STARTPTS[x3];[x1][x2][x3]concat=n=3:v=1:a=0[pic];[1:a]anull[game]`
-  } else graph = `[0:v]trim=end_frame=${frames},${shape.picture}[pic];[1:a]anull[game]`
-  // (wide: top-left of the picture, over the crowd — the game's own clock and score boxes are in its bottom corners;
-  // upright: the whole frame, see-through where the picture is)
-  graph += `;[pic][2:v]overlay=${shape.label}:shortest=1[v]`
+  } else graph = `[0:v]trim=end_frame=${frames},${PICTURE}[pic];[1:a]anull[game]`
+  // (top-left of the picture, over the crowd — the game's own clock and score boxes are in its bottom corners; drawn full
+  // size, see-through around it)
+  graph += `;[pic][2:v]overlay=0:0:shortest=1[v]`
   // (the game's sound eased in, and out unless its horn runs on into what follows)
   graph += `;[game]volume=${GAME_VOLUME},afade=t=in:d=0.2${tail ? '' : `,afade=t=out:st=${Math.max(0, length - 0.4)}:d=0.4`},apad[eased]`
   await ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1280x224', '-framerate', String(CLIP_FPS), '-i', raw, '-i', wav, '-loop', '1', '-i', label,
@@ -649,12 +644,12 @@ async function setup(job, files) {
   return { dir, con, rom, port, whoosh, segs: {} }
 }
 
-// A shape's pieces (wide: the video and the X cut; upright: the vertical cut, the Shorts): each matchup's cover held
-// (a still part), sliding out over its first clip and in over the clip before; and a play's clip with its chip (the
-// site's words for the play, in the colours of the side that made it — wide, the scene page's chip scene; upright, the scene
-// page's frame around the picture). A play's clips come from its game's highlights.bin, downloaded as <game id>.bin.
-// view (the weekly Shorts: the Series Clips' look, upright alone): (mi, play) → what the play's picture goes in
-function makeLook(ctx, scx, pre, shape, view) {
+// A video's pieces: each matchup's cover held (a still part), sliding out over its first clip and in over the clip
+// before; and a play's clip — wide, with its chip (the site's words for the play, in the colours of the side that made
+// it); upright (the Shorts and a series' Top 10), in the Series Clips' look. A play's clips come from its game's
+// highlights.bin, downloaded as <game id>.bin.
+// view (upright alone): (mi, play) → what the play's picture goes in
+function makeLook(ctx, scx, pre, view) {
   const { dir, con, port, rom, whoosh, segs } = ctx
   const slides = {}, holds = {}
   const cover = (scene, mi) => slides[`${scene}${mi}`] ??= overlay(scx, scene, mi, join(dir, `${pre}m${mi}-${scene}`))
@@ -664,8 +659,7 @@ function makeLook(ctx, scx, pre, shape, view) {
     await still(png, seconds, part)
     return part
   })()
-  // (frame: more for the upright frame — a Top 10's countdown number and game)
-  const playClip = async (mi, play, out, { reveal, next, frame }) => {
+  const playClip = async (mi, play, out, { reveal, next }) => {
     segs[play.game_id] ??= readHighlights(await readFile(join(dir, `${play.game_id}.bin`)))
     if (view) {
       const seg = segs[play.game_id][play.clip], base = reveal || next != null ? join(dir, 'base.mp4') : out
@@ -679,9 +673,8 @@ function makeLook(ctx, scx, pre, shape, view) {
     }
     // (its chip: the site's words for it and the side that made it; a site from before chips, the reel's title)
     const label = join(dir, 'label.png'), chip = { label: play.chip ?? play.title.split(' · ')[0], who: play.who ?? null }
-    await writeFile(label, await scx.shot(shape === WIDE ? 'chip' : 'frame', shape === WIDE ? chip : { mi, ...chip, ...frame }, 0, true))
+    await writeFile(label, await scx.shot('chip', chip, 0, true))
     return clip(dir, con, port, rom, segs[play.game_id][play.clip], play, label, whoosh, out, {
-      shape,
       reveal: reveal ? { frames: await cover('out', mi) } : null,
       cover: next != null ? { frames: await cover('in', next), length: scx.lengths.in } : null,
     })
@@ -722,7 +715,7 @@ async function weekly(job) {
       const m = job.matchups[mi], g = job.games.find(x => x.id === play.game_id), [away, home] = g.away.coach === m.left.coach ? [m.left, m.right] : [m.right, m.left]
       return { top: `${job.league.name} · ${day(g.played_at)}`, away, home, side: play.side, label: play.chip, player: play.player, before: play.before, after: play.after }
     }
-    const { hold, playClip } = makeLook(ctx, sc, '', WIDE)
+    const { hold, playClip } = makeLook(ctx, sc, '')
 
     // Short 1 (upright; also the file for X, TikTok and Instagram): the thumbnail's picture a split second (X and TikTok
     // show a video's first frame before it plays), the teaser — the week's best goal — then the intro, each other play
@@ -801,7 +794,7 @@ async function weekly(job) {
     await api('progress', { id: job.id, progress: 'Short 1', pct: 100 })
     const vsc = await scenes(sceneJob, true)
     try {
-      const vIntro = join(dir, 'v-intro.mp4'), upright = makeLook(ctx, vsc, 'v-', UPRIGHT, view)
+      const vIntro = join(dir, 'v-intro.mp4'), upright = makeLook(ctx, vsc, 'v-', view)
       await intro(vsc, whoosh, vIntro)
       shorts.push({ ...job.shorts[0], ...await shortCut(upright, 'short1', vIntro, picks, teaser) })
 
@@ -937,7 +930,7 @@ async function series(job) {
     league: job.league.name, range: vs, words: ['Playoffs', job.round], teams: [job.left, job.right],
     games: [
       ...job.games.map(g => ({ away: job.left, home: job.right, top: `${job.league.name} · ${job.round}`, big: g.card.big, sm: g.forfeit ? `${g.card.sm} · Forfeit` : !g.replay.length ? `${g.card.sm} · No replay` : g.card.sm })),
-      // (the thumbnail and the Top 10's frame: the matchup, no score)
+      // (the thumbnail: the matchup, no score)
       { away: job.left, home: job.right, top: `${job.league.name} · ${job.round}`, big: 'vs', sm: 'Playoffs' },
     ],
   }
@@ -949,7 +942,7 @@ async function series(job) {
     await intro(sc, whoosh, intro0)
     await withMusic(dir, intro0, introPart)
     parts.push(introPart)
-    const look = makeLook(ctx, sc, '', WIDE)
+    const look = makeLook(ctx, sc, '')
     for (const [i, g] of job.games.entries()) {
       await api('progress', { id: job.id, progress: `Game ${i + 1} of ${job.games.length}`, pct: Math.round(i / job.games.length * 100) })
       starts.push(parts.length)
@@ -979,15 +972,15 @@ async function series(job) {
     const thumb = join(dir, 'thumb.jpg')
     await writeFile(join(dir, 'thumb.png'), await sc.shot('hold', vsCard, 0, false))
     await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
-    const top10 = job.top10 ? await topTen(ctx, job, sceneJob, vsCard) : null
+    const top10 = job.top10 ? await topTen(ctx, job, sceneJob) : null
     return { video, top10, thumb, title: job.title, description, chapters, duration: Math.round(at(parts.length)), tag: ctx.con.tag }
   } finally { await sc.close() }
 }
 
 // A series' Top 10 (upright, a Short): every game's game-winning goal and the series' best other moments to make 10,
-// in game order, counted #10 → #1 — the series-winning goal always #1 — each in the upright frame with its number and
-// game; the intro (TOP 10 · PLAYS), the end screen at 5 seconds
-async function topTen(ctx, job, sceneJob, vsCard) {
+// in game order, counted #10 → #1 — the series-winning goal always #1 — each in the Series Clips' look with its number in the
+// score's place; the intro (TOP 10 · PLAYS), the end screen at 5 seconds
+async function topTen(ctx, job, sceneJob) {
   const { dir, whoosh } = ctx
   const all = job.games.flatMap((g, gi) => g.pool.map(play => ({ gi, play: { ...play, game_id: g.id } })))
   const gwg = all.filter(p => p.play.title.startsWith('Game-winning goal'))
@@ -1001,7 +994,9 @@ async function topTen(ctx, job, sceneJob, vsCard) {
   await api('progress', { id: job.id, progress: 'Top 10', pct: 100 })
   const vsc = await scenes({ ...sceneJob, words: ['Top 10', 'Plays'], range: `${sceneJob.range} · ${job.round}` }, true)
   try {
-    const upright = makeLook(ctx, vsc, 't-', UPRIGHT)
+    // (each side in its place the whole countdown, whoever was home that game)
+    const view = (num, play) => ({ top: `${job.league.name} · ${job.round}`, away: job.left, home: job.right, num, side: play.who && (play.who.coach === job.left.coach ? 'away' : 'home'), label: play.chip, player: play.player })
+    const upright = makeLook(ctx, vsc, 't-', view)
     const posterPng = join(dir, 'top10-poster.png'), poster = join(dir, 'top10-poster.mp4'), vIntro = join(dir, 'top10-intro.mp4')
     await writeFile(posterPng, await vsc.shot('intro', 0, THUMB_AT, false))
     await still(posterPng, X_POSTER, poster)
@@ -1009,7 +1004,7 @@ async function topTen(ctx, job, sceneJob, vsCard) {
     const parts = [poster, vIntro], tails = []
     for (const [k, p] of picks.entries()) {
       const out = join(dir, `top10-${k}.mp4`)
-      const tail = await upright.playClip(vsCard, p.play, out, { frame: { num: `#${picks.length - k}`, sub: `Game ${p.gi + 1}` } })
+      const tail = await upright.playClip(picks.length - k, p.play, out, {})
       parts.push(out)
       if (tail) tails.push({ file: tail, after: parts.length })
     }

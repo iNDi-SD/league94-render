@@ -12,14 +12,13 @@
     end        the end screen: the wall flying back in over the last clip (transparent until it's closed), then the
                site's name and address
   Opened at 540 × 960 instead (1080 × 1920, the vertical cut for TikTok) the same
-  scenes are drawn upright (the root's class v), and one more:
-    frame      a play's frame: the league and the matchup above the game's picture, the play's chip below; see-through
-               where the picture goes (render.mjs lays the game under it). game: { mi, label, who }
+  scenes are drawn upright (the root's class v).
   And wide: chip — a play's chip alone in the picture's top-left (see-through around it). game: { label, who }
-  The Series Clips' and the weekly Shorts' look (upright):
+  The Series Clips' and the Shorts' look (upright):
     play       everything around a play's picture: the two teams' colours, logos and coaches, the score, and the play's
-               words and player on the colour of the side that made it. game: { top, away, home, score, side, label,
-               player, replay } (away and home as a cover draws a side; score: { away, home }; replay: the REPLAY tag)
+               words and player on the colour of the side that made it. game: { top, away, home, score, num, side, label,
+               player, replay } (away and home as a cover draws a side; score: { away, home }; num: a Top 10's countdown
+               number, in the score's place; replay: the REPLAY tag)
     wipe       the slanted band that crosses the picture as the replay starts, in the side's colours: drawn once, in its
                middle (render.mjs moves it). game: { who }
     card       a clip's end card: the site's name
@@ -106,43 +105,24 @@
   .v .end .tag { font-size: 15px; letter-spacing: .16em; line-height: 1.6; }
   .v .end .tag i { display: block; font-style: normal; }
   i { font-style: normal; } .v .dot { display: none; }
-  /* a play's frame: bands above and below the picture (full width, 540 × 405 at 222 — render.mjs's UPRIGHT puts it
-     there; a tall phone cuts its edges, the user's call: the play big), see-through between */
-  .frame .band { position: absolute; left: 0; right: 0; }
-  .frame .band.t { top: 0; height: 222px; background: radial-gradient(ellipse at 50% 100%, #2A2339, #0B0910 75%); }
-  .frame .band.b { top: 627px; bottom: 0; background: radial-gradient(ellipse at 50% 0%, #2A2339, #0B0910 75%); }
-  /* the matchup over it: the league, then each side's logo over its coach's name (14 characters at most), the score between */
-  .frame .lg { position: absolute; left: 0; right: 0; top: 104px; text-align: center; font-size: 14px; letter-spacing: .22em; color: #82D34A; white-space: nowrap; }
-  .frame .mt { position: absolute; left: 64px; right: 64px; top: 128px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
-  .frame .sd { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; align-self: stretch; }
-  .frame .mt img, .frame .mt .av, .frame .mt .abv { width: 56px; height: 56px; object-fit: contain; font-size: 20px; display: flex; align-items: center; justify-content: center; }
-  .frame .mt .nm { font-size: 17px; color: rgba(255,255,255,.85); max-width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .frame .mt .vs { font-size: 32px; white-space: nowrap; margin-bottom: 26px; }
-  /* a Top 10 play: its number a tab hanging from the picture's top edge, inside the safe area; the game it's from at the right */
-  .frame .num { position: absolute; left: 64px; top: 222px; font-size: 64px; line-height: 1; color: #82D34A; background: #0B0910; padding: 4px 14px 6px; border-radius: 0 0 10px 10px; }
-  .frame .sub { position: absolute; left: 64px; right: 64px; top: 234px; text-align: right; font-size: 16px; letter-spacing: .2em; color: #fff; text-shadow: 0 2px 4px #000; }
 
   /* a play's chip: the side
      that made the play — its colour on the covers' 115° slant, ending in a white stripe and its second colour; its logo
-     (or the coach's avatar) on white in a ring of its colour, over the plate (the plate runs on under it). Wide: the
-     picture's top-left, over the crowd; upright: centred under the picture */
-  /* (--k: 1 wide, 2 upright — the two pages' pixels are a half and a whole of the video's) */
-  .chip { position: absolute; display: flex; align-items: center; white-space: nowrap; filter: drop-shadow(0 calc(var(--k) * 3px) calc(var(--k) * 5px) rgba(0,0,0,.45)); }
-  .chip .ring { width: var(--lg); height: var(--lg); border-radius: 50%; background: #fff; border: calc(var(--k) * 3px) solid var(--c); position: relative; z-index: 1; flex: none;
+     (or the coach's avatar) on white in a ring of its colour, over the plate (the plate runs on under it), in the
+     picture's top-left, over the crowd */
+  .chip { position: absolute; left: 132px; top: 12px; --lg: 50px; display: flex; align-items: center; white-space: nowrap; filter: drop-shadow(0 3px 5px rgba(0,0,0,.45)); }
+  .chip .ring { width: var(--lg); height: var(--lg); border-radius: 50%; background: #fff; border: 3px solid var(--c); position: relative; z-index: 1; flex: none;
     display: flex; align-items: center; justify-content: center; overflow: hidden; }
   /* (a logo its own size within 86% of the ring, so the nudge that centres it by weight is a share of the logo itself) */
   .chip .ring img { max-width: 86%; max-height: 86%; width: auto; height: auto; }
   .chip .ring .abv { font-size: calc(var(--lg) * .3); color: #0B0910; }
   .chip .ring .av { width: 100%; height: 100%; border: none; box-shadow: none; font-size: calc(var(--lg) * .45); }
   .chip .ring .av img { max-width: none; max-height: none; width: 100%; height: 100%; }
-  .chip .t { position: relative; font-size: var(--fs); line-height: 1.15; letter-spacing: .01em; padding: calc(var(--k) * 5px) calc(var(--k) * 30px) calc(var(--k) * 5px) calc(var(--lg) * .55 + var(--k) * 10px); margin-left: calc(var(--lg) * -.55); }
-  .chip.bare .t { margin-left: 0; padding-left: calc(var(--k) * 17px); }
+  .chip .t { position: relative; font-size: 21px; line-height: 1.15; letter-spacing: .01em; padding: 5px 30px 5px calc(var(--lg) * .55 + 10px); margin-left: calc(var(--lg) * -.55); }
+  .chip.bare .t { margin-left: 0; padding-left: 17px; }
   .chip .t::before { content: ''; position: absolute; inset: 0; transform: skewX(-25deg);
-    background: linear-gradient(90deg, var(--c) 0 calc(100% - var(--k) * 12px), #fff calc(100% - var(--k) * 12px) calc(100% - var(--k) * 9px), var(--a) calc(100% - var(--k) * 9px)); }
+    background: linear-gradient(90deg, var(--c) 0 calc(100% - 12px), #fff calc(100% - 12px) calc(100% - 9px), var(--a) calc(100% - 9px)); }
   .chip .t span { position: relative; color: var(--ink); }
-  .chip.w { left: 132px; top: 12px; --k: 1; --lg: 50px; --fs: 21px; }
-  .frame .chip { left: 270px; top: 642px; transform: translateX(-50%); --k: 2; --lg: 76px; --fs: 30px; }
-  .frame .chip .t { padding-right: 48px; }
 
   /* ── The Series Clips' and Shorts' look ── (--ac, --hc: the two teams' colours; --c, --a: the colours of the side that made the play)
      The teams' colours split over the picture, the play's under it */
@@ -165,6 +145,7 @@
   .v .play .top { left: 0; right: 0; top: 92px; }
   .v .play .mt { position: absolute; left: 64px; right: 64px; top: 124px; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
   .v .play .sc { margin-bottom: 22px; }
+  .v .play .sc.num { font-size: 62px; line-height: 1; }
   .v .play .made { left: 0; right: 0; top: 627px; bottom: 0; }
   .v .play .wm { width: 440px; height: 440px; }
   .v .play .tx { position: absolute; left: 64px; right: 64px; top: 20px; }
@@ -231,13 +212,13 @@ function coverAnims(el, tIn, tOut) {
 }
 // A play's chip: its words on the colour of the side that made it (who: as a cover draws a side; none — a post whose end
 // is unknown — the dark plate, no ring), its second colour at the end (none: the lime). The words dark on a light
-// colour. A team's logo is read for weighing (centreByWeight: the logo host allows it). cls: w, the wide video's
-function chipHtml(label, who, cls = '') {
+// colour. A team's logo is read for weighing (centreByWeight: the logo host allows it)
+function chipHtml(label, who) {
   const c = who?.color ?? '#1d1a26', a = who?.accent ?? '#82D34A'
   const [r, g, b] = (c.match(/^#?([0-9a-f]{6})$/i)?.[1] ?? '1d1a26').match(/../g).map(x => parseInt(x, 16) / 255)
   const ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55 ? '#0B0910' : '#fff'
   const pic = who && !('avatar' in who) && who.logo ? `<img class="weigh" crossorigin="anonymous" src="${esc(who.logo)}" alt="">` : who ? logo(who) : ''
-  return `<div class="chip ${cls}${who ? '' : ' bare'}" style="--c:${esc(c)};--a:${esc(a)};--ink:${ink}">${who ? `<div class="ring">${pic}</div>` : ''}<div class="t"><span>${esc(label)}</span></div></div>`
+  return `<div class="chip${who ? '' : ' bare'}" style="--c:${esc(c)};--a:${esc(a)};--ink:${ink}">${who ? `<div class="ring">${pic}</div>` : ''}<div class="t"><span>${esc(label)}</span></div></div>`
 }
 // A logo centred by its weight, not its edges: shifted so most of what's drawn (its pixels by how solid they are) sits in
 // the ring's middle — a logo whose lettering or stick runs off one side otherwise looks off centre (the user's pick).
@@ -259,20 +240,9 @@ function centreByWeight(img) {
   img.style.transform = `translate(${-dx}%, ${-dy}%)`
 }
 
-// upright: a play's frame — the league and its matchup over the picture, the play's name under it; a series' Top 10:
-// its countdown number on the picture's corner, with the game it's from (num, sub)
-function frameHtml({ mi, label, who, num, sub }) {
-  const g = job.games[mi]
-  const sd = t => `<div class="sd">${logo(t)}<span class="nm">${esc(t.coach.length > 14 ? `${t.coach.slice(0, 14)}…` : t.coach)}</span></div>`
-  return `<div class="layer frame"><div class="band t"></div><div class="band b"></div><div class="lg">${esc(job.league.toUpperCase())}</div>
-    <div class="mt">${sd(g.away)}<span class="vs">${esc(g.big)}</span>${sd(g.home)}</div>
-    ${chipHtml(label, who)}
-    ${num ? `<div class="num">${esc(num)}</div><div class="sub">${esc(String(sub ?? '').toUpperCase())}</div>` : ''}</div>`
-}
-
 // The Series Clips' look: what goes around a play's picture (no side — a post whose end is unknown: the site's dark and lime)
 const paint = who => `--c:${esc(who?.color ?? '#2A2339')};--a:${esc(who?.accent ?? '#82D34A')}`
-function playHtml({ top, away, home, score, side, label, player, replay }) {
+function playHtml({ top, away, home, score, num, side, label, player, replay }) {
   const who = side ? { away, home }[side] : null, ac = away.color ?? '#2b2d31', hc = home.color ?? '#2b2d31'
   // (both teams the same colour: home darker so the split still shows)
   const home2 = hc.toLowerCase() === ac.toLowerCase() ? `color-mix(in srgb, ${hc} 55%, #000)` : hc
@@ -281,7 +251,7 @@ function playHtml({ top, away, home, score, side, label, player, replay }) {
   const words = `<div class="made">${mark}<div class="tx"><div class="w fit">${esc(label)}</div>${player ? `<div class="pl">${esc(player)}</div>` : ''}</div></div>`
   const rest = `<div class="top">${esc(top.toUpperCase())}</div>${replay ? '<div class="rep">REPLAY</div>' : ''}<div class="url">LEAGUE94.COM</div>`
   return `<div class="layer play" style="${paint(who)};--ac:${esc(ac)};--hc:${esc(home2)}"><div class="teams"></div>
-    <div class="mt">${sd(away)}<span class="sc">${score.away} – ${score.home}</span>${sd(home)}</div>${words}${rest}</div>`
+    <div class="mt">${sd(away)}${num ? `<span class="sc num">#${num}</span>` : `<span class="sc">${score.away} – ${score.home}</span>`}${sd(home)}</div>${words}${rest}</div>`
 }
 // (a play's words as big as fit on one line)
 function fitWords(root) {
@@ -321,8 +291,7 @@ window.shot = async (scene, game, t) => {
       root.innerHTML = `${wallHtml(' clear')}
         <div class="layer end"><div class="shade"></div><div class="name"><div class="ek">THANKS FOR WATCHING</div>
           <div class="word">LEAGUE <span>94</span></div><div class="url">LEAGUE94.COM</div><div class="tag">PLAY · WATCH LIVE<i><span class="dot"> · </span>JOIN THE LEAGUE</i></div></div></div>`
-    } else if (scene === 'frame') root.innerHTML = frameHtml(game)
-    else if (scene === 'chip') root.innerHTML = `<div class="layer">${chipHtml(game.label, game.who, 'w')}</div>`
+    } else if (scene === 'chip') root.innerHTML = `<div class="layer">${chipHtml(game.label, game.who)}</div>`
     else if (scene === 'play') root.innerHTML = playHtml(game)
     else if (scene === 'wipe') root.innerHTML = `<div class="wipebox" style="${paint(game.who)}"><div></div></div>`
     else if (scene === 'card') root.innerHTML = '<div class="layer card"><div class="nm">LEAGUE<span>94</span><p>LEAGUE94.COM</p></div></div>'
