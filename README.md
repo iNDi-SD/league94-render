@@ -1,6 +1,7 @@
 # league94-render
 
-Makes League 94's YouTube videos: the weekly highlights of a league and, later, whole playoff series.
+Makes League 94's YouTube videos: the weekly highlights of a league and whole playoff series. It also makes Series
+Clips: each goal, injury, post and penalty shot of two coaches' games as a short upright clip, given back to the site.
 
 `render.mjs` asks the site for the next waiting video, gets 2-minute links to what it needs (the game, the
 highlight clips), plays each clip in the game headless, draws the intro and the team covers from `scene.html` in a

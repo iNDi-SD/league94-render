@@ -16,6 +16,13 @@
     frame      a play's frame: the league and the matchup above the game's picture, the play's chip below; see-through
                where the picture goes (render.mjs lays the game under it). game: { mi, label, who }
   And wide: chip — a play's chip alone in the picture's top-left (see-through around it). game: { label, who }
+  The Series Clips' and the weekly Shorts' look (upright):
+    play       everything around a play's picture: the two teams' colours, logos and coaches, the score, and the play's
+               words and player on the colour of the side that made it. game: { top, away, home, score, side, label,
+               player, replay } (away and home as a cover draws a side; score: { away, home }; replay: the REPLAY tag)
+    wipe       the slanted band that crosses the picture as the replay starts, in the side's colours: drawn once, in its
+               middle (render.mjs moves it). game: { who }
+    card       a clip's end card: the site's name
 -->
 <style>
   * { box-sizing: border-box; margin: 0; }
@@ -136,6 +143,40 @@
   .chip.w { left: 132px; top: 12px; --k: 1; --lg: 50px; --fs: 21px; }
   .frame .chip { left: 270px; top: 642px; transform: translateX(-50%); --k: 2; --lg: 76px; --fs: 30px; }
   .frame .chip .t { padding-right: 48px; }
+
+  /* ── The Series Clips' and Shorts' look ── (--ac, --hc: the two teams' colours; --c, --a: the colours of the side that made the play)
+     The teams' colours split over the picture, the play's under it */
+  .play { text-align: center; }
+  .play .teams { position: absolute; background: linear-gradient(115deg, var(--ac) 50%, var(--hc) 50.2%); }
+  .play .teams::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #0007, #0002 60%, #0006); }
+  .play .top { position: absolute; font-size: 14px; letter-spacing: .22em; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 2px 6px #000c; }
+  .play .sd { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+  .play .sd img, .play .sd .av, .play .sd .abv { width: 58px; height: 58px; object-fit: contain; font-size: 22px; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 4px 6px #0009); }
+  .play .sd .nm { font-size: 16px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 2px 5px #000c; }
+  .play .sc { font-size: 46px; white-space: nowrap; padding: 0 16px; text-shadow: 0 2px 3px #000, 0 4px 12px #000c; }
+  .play .made { position: absolute; overflow: hidden; background: linear-gradient(180deg, #0000 0 30%, #0009), var(--c); }
+  .play .made::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: linear-gradient(90deg, var(--a), #fff 50%, var(--a)); z-index: 1; }
+  .play .wm { position: absolute; left: 50%; top: 50%; object-fit: contain; transform: translate(-50%, -56%); opacity: .26; }
+  .play .w { text-transform: uppercase; line-height: 1.02; white-space: nowrap; text-shadow: 0 3px 8px #000a; }
+  .play .pl { display: inline-block; background: #fff; color: #0B0910; border-radius: 999px; white-space: nowrap; }
+  .play .rep { position: absolute; background: #82D34A; color: #0B0910; font-size: 20px; letter-spacing: .12em; padding: 5px 14px; }
+  .play .url { position: absolute; letter-spacing: .14em; }
+  .v .play .teams { left: 0; right: 0; top: 0; height: 222px; }
+  .v .play .top { left: 0; right: 0; top: 92px; }
+  .v .play .mt { position: absolute; left: 64px; right: 64px; top: 124px; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+  .v .play .sc { margin-bottom: 22px; }
+  .v .play .made { left: 0; right: 0; top: 627px; bottom: 0; }
+  .v .play .wm { width: 440px; height: 440px; }
+  .v .play .tx { position: absolute; left: 64px; right: 64px; top: 20px; }
+  .v .play .pl { font-size: 20px; padding: 5px 20px; margin-top: 10px; }
+  .v .play .rep { left: 64px; top: 236px; }
+  .v .play .url { left: 0; right: 0; top: 790px; font-size: 20px; }
+  .wipebox { position: absolute; overflow: hidden; left: 0; top: 222px; width: 540px; height: 405px; }
+  .wipebox div { position: absolute; top: 0; bottom: 0; left: 20%; width: 60%; transform: skewX(-25deg); background: linear-gradient(90deg, transparent, var(--c) 30% 85%, #fff 85% 90%, var(--a) 90%); }
+  .card { background: radial-gradient(ellipse at 50% 50%, #2A2339, #0B0910 75%); }
+  .card .nm { position: absolute; left: 0; right: 0; top: 330px; text-align: center; font-size: 92px; line-height: .95; }
+  .card .nm span { display: block; color: transparent; -webkit-text-stroke: 3px #82D34A; }
+  .card .nm p { display: inline-block; font-size: 24px; letter-spacing: .14em; color: #0B0910; background: #fff; padding: 6px 16px; margin-top: 22px; }
 </style>
 </head>
 <body>
@@ -229,6 +270,24 @@ function frameHtml({ mi, label, who, num, sub }) {
     ${num ? `<div class="num">${esc(num)}</div><div class="sub">${esc(String(sub ?? '').toUpperCase())}</div>` : ''}</div>`
 }
 
+// The Series Clips' look: what goes around a play's picture (no side — a post whose end is unknown: the site's dark and lime)
+const paint = who => `--c:${esc(who?.color ?? '#2A2339')};--a:${esc(who?.accent ?? '#82D34A')}`
+function playHtml({ top, away, home, score, side, label, player, replay }) {
+  const who = side ? { away, home }[side] : null, ac = away.color ?? '#2b2d31', hc = home.color ?? '#2b2d31'
+  // (both teams the same colour: home darker so the split still shows)
+  const home2 = hc.toLowerCase() === ac.toLowerCase() ? `color-mix(in srgb, ${hc} 55%, #000)` : hc
+  const sd = t => `<div class="sd">${logo(t)}<span class="nm">${esc(t.coach)}</span></div>`
+  const mark = who && !('avatar' in who) && who.logo ? `<img class="wm" src="${esc(who.logo)}" alt="">` : ''
+  const words = `<div class="made">${mark}<div class="tx"><div class="w fit">${esc(label)}</div>${player ? `<div class="pl">${esc(player)}</div>` : ''}</div></div>`
+  const rest = `<div class="top">${esc(top.toUpperCase())}</div>${replay ? '<div class="rep">REPLAY</div>' : ''}<div class="url">LEAGUE94.COM</div>`
+  return `<div class="layer play" style="${paint(who)};--ac:${esc(ac)};--hc:${esc(home2)}"><div class="teams"></div>
+    <div class="mt">${sd(away)}<span class="sc">${score.away} – ${score.home}</span>${sd(home)}</div>${words}${rest}</div>`
+}
+// (a play's words as big as fit on one line)
+function fitWords(root) {
+  root.querySelectorAll('.fit').forEach(e => { let z = 48; e.style.fontSize = `${z}px`; while (e.scrollWidth > e.clientWidth && z > 20) e.style.fontSize = `${--z}px` })
+}
+
 // the week's teams as a full wall (spare cells: the teams again from the middle, so a logo doesn't sit beside itself)
 function wallHtml(extra = '') {
   const teams = job.teams, [, c, r] = WALLS.find(([max]) => teams.length <= max) ?? WALLS[WALLS.length - 1], cells = c * r
@@ -243,7 +302,9 @@ function wallHtml(extra = '') {
 const E = { close: 0.7, moves: 1.8, length: 10 }
 
 window.setup = j => { job = j; $('#root').classList.toggle('v', V) }
-window.lengths = { intro: T.split + T.cover, in: T.cover, out: T.reveal, whoosh: T.split, end: E.length, endMoves: E.moves }
+// (the Series Clips' look: the end card's moves)
+const W = { card: 0.4 }
+window.lengths = { intro: T.split + T.cover, in: T.cover, out: T.reveal, whoosh: T.split, end: E.length, endMoves: E.moves, card: W.card }
 
 // Draws one frame: the scene at t seconds (waits for its pictures the first time)
 window.shot = async (scene, game, t) => {
@@ -262,12 +323,19 @@ window.shot = async (scene, game, t) => {
           <div class="word">LEAGUE <span>94</span></div><div class="url">LEAGUE94.COM</div><div class="tag">PLAY · WATCH LIVE<i><span class="dot"> · </span>JOIN THE LEAGUE</i></div></div></div>`
     } else if (scene === 'frame') root.innerHTML = frameHtml(game)
     else if (scene === 'chip') root.innerHTML = `<div class="layer">${chipHtml(game.label, game.who, 'w')}</div>`
+    else if (scene === 'play') root.innerHTML = playHtml(game)
+    else if (scene === 'wipe') root.innerHTML = `<div class="wipebox" style="${paint(game.who)}"><div></div></div>`
+    else if (scene === 'card') root.innerHTML = '<div class="layer card"><div class="nm">LEAGUE<span>94</span><p>LEAGUE94.COM</p></div></div>'
     else root.innerHTML = coverHtml(job.games[game])
     await Promise.all([...root.querySelectorAll('img')].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok })))
     root.querySelectorAll('img.weigh').forEach(centreByWeight)
     await document.fonts.ready
+    fitWords(root)
   }
-  if (scene === 'intro') {
+  if (scene === 'card') {
+    at(root.querySelector('.card'), [{ opacity: 0 }, { opacity: 1 }], 0, 0.25, 'linear')
+    at(root.querySelector('.card .nm'), [{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], 0, W.card, SNAP_IN)
+  } else if (scene === 'intro') {
     const tiles = [...root.querySelectorAll('.tile')], cols = +root.dataset.cols
     tiles.forEach((tile, i) => {
       at(tile.firstElementChild, [{ transform: 'scale(.2) rotate(-8deg)', opacity: 0 }, { transform: 'scale(1) rotate(0)', opacity: 1 }], i * 0.84 / Math.max(1, tiles.length - 1), 0.32 * S, 'cubic-bezier(.2,1.4,.4,1)')

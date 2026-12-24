@@ -6,9 +6,14 @@
 // highlight reel (the box score's clips and labels, the game-winning goal's moments at half speed); the next game's
 // cover sliding in over the end of the last clip; a whoosh on every cover and reveal; the end screen (the wall again,
 // the site's name and address), the theme fading out under it.
+// Series Clips (the site's Clips tab): each play of a series its own short upright clip — at "Series Clips" below.
+// To try things out:
+//   PREVIEW="<league id> <week start>": that week's video and Short 1, left in WORK — nothing
+//     taken from the site's list, nothing told to it, nothing uploaded
+//   ONLY=clips: takes Series Clips alone · PORTS=<folder>: plays that folder's gens.zip / snes.zip, not the site's
 import { spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -19,12 +24,14 @@ const SITE = process.env.SITE ?? 'https://www.league94.com'
 const SECRET = process.env.RENDER_SECRET
 const FFMPEG = process.env.FFMPEG ?? 'ffmpeg'
 const WORK = resolve(process.env.WORK ?? 'work')
+const PREVIEW = process.env.PREVIEW, ONLY = process.env.ONLY, PORTS = process.env.PORTS
 if (!SECRET) throw new Error('RENDER_SECRET is not set.')
 
 // The Genesis' frame rate, and the picture: the port's 1280 × 224 (either screen mode at whole pixels: its --video)
 // made 4:3 as a TV shows it — whole pixels to 1280 × 1120, then evenly to 1440 × 1080 — on black, 16:9
 const FPS = 53693175 / 896040
 const VIDEO = ['-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '4M', '-maxrate', '6M', '-bufsize', '8M', '-pix_fmt', 'yuv420p', '-r', String(FPS)]
+const ROUGH = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', '-r', String(FPS)]   // (a piece encoded again after)
 const AUDIO = ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
 const PICTURE = 'scale=1280:1120:flags=neighbor,scale=1440:1080:flags=area,pad=1920:1080:240:0:black'
 // A clip's shape: its picture and where its chip goes (the scene page draws it full size, see-through around it). Wide:
@@ -48,6 +55,7 @@ Play or watch at https://www.league94.com`
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
 
 async function api(action, body = {}) {
+  if (PREVIEW && action !== 'preview') return {}
   const res = await fetch(`${SITE}/api/youtube/render`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-render-secret': SECRET }, body: JSON.stringify({ action, ...body }),
   })
@@ -111,13 +119,13 @@ function readHighlights(b) {
   if (b.subarray(0, 4).toString() !== 'NHLH') throw new Error('not a highlights file')
   const n = b.readUInt32LE(4), head = JSON.parse(b.subarray(8, 8 + n).toString())
   let at = 8 + n, prev = null
-  return head.segments.map(s => {
+  return head.segments.map((s, i) => {
     const d = gunzipSync(b.subarray(at, at + s.state))
     const state = prev ? d.map((v, k) => v ^ (prev[k] ?? 0)) : d
     const pads = b.subarray(at + s.state, at + s.state + s.pads)
     at += s.state + s.pads
     prev = state
-    return { start: s.start, frames: s.frames, state, pads: new Uint32Array(pads.buffer.slice(pads.byteOffset, pads.byteOffset + pads.length)) }
+    return { kind: head.clips[i]?.kind ?? 'goal', start: s.start, frames: s.frames, state, pads: new Uint32Array(pads.buffer.slice(pads.byteOffset, pads.byteOffset + pads.length)) }
   })
 }
 
@@ -186,16 +194,17 @@ function clipSound(wav, { slow, goal, length, tail }) {
 
 // Each console's port: its clips' frame rate, its program, its YouTube tag, and how it plays a clip — the clip's state
 // loaded, its buttons pressed, `frames` frames from the recording's count, every picture to `raw` (1280 × 224, the
-// --video both ports write) and the sound to `wav`. The video itself runs at the Genesis' rate (FPS): a SNES clip's
+// --video both ports write) and the sound to `wav` — and where the puck and players are in each to `track` (--track),
+// when it's asked for. The video itself runs at the Genesis' rate (FPS): a SNES clip's
 // 60.1 frames a second are fitted to it.
 const CONSOLES = {
   gens: {
     fps: FPS, exe: 'nhl94', tag: 'Sega Genesis',
-    async play(port, rom, dir, seg, item, frames, raw, wav) {
+    async play(port, rom, dir, seg, item, frames, raw, wav, track) {
       const state = join(dir, 'clip.state'), [p1, p2] = scripts(seg)
       await Promise.all([writeFile(state, seg.state), writeFile(join(dir, 'p1.txt'), p1), writeFile(join(dir, 'p2.txt'), p2)])
       await run(port, ['--headless', '--rom', rom, '--load-state', state, '--input', join(dir, 'p1.txt'), '--input2', join(dir, 'p2.txt'),
-        '--frames', String(frames + rejoined(seg)), '--wav', wav, '--video', raw])
+        '--frames', String(frames + rejoined(seg)), '--wav', wav, '--video', raw, ...(track ? ['--track', track] : [])])
     },
   },
   snes: {
@@ -203,7 +212,7 @@ const CONSOLES = {
     // (the game's setup as the play carries it — snes94's states hold none; its buttons as a session's log, which
     // snes94 takes as frame F's at the end of frame F - 1: the recording's frame j as start + j + 2, checked on a real
     // game-winning goal; the sound is raw 32040 Hz stereo, made a WAV)
-    async play(port, rom, dir, seg, item, frames, raw, wav) {
+    async play(port, rom, dir, seg, item, frames, raw, wav, track) {
       const state = join(dir, 'clip.state'), pads = join(dir, 'pads.txt'), pcm = join(dir, 'clip.pcm'), lines = []
       let last = -1
       seg.pads.forEach((p, j) => {
@@ -212,7 +221,7 @@ const CONSOLES = {
         lines.push(`${seg.start + j + 2} ${(p & 0xFFFF).toString(16)} ${(p >>> 16).toString(16)} 0 0 0`)
       })
       await Promise.all([writeFile(state, seg.state), writeFile(pads, lines.join('\n') + '\n')])
-      await run(port, [rom, ...(item.args ?? []), '--load-state', state, '--pads-log', pads, '--frames', String(frames), '--pcm', pcm, '--video', raw])
+      await run(port, [rom, ...(item.args ?? []), '--load-state', state, '--pads-log', pads, '--frames', String(frames), '--pcm', pcm, '--video', raw, ...(track ? ['--track', track] : [])])
       const data = await readFile(pcm), head = Buffer.alloc(44)
       head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8)
       head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22); head.writeUInt32LE(32040, 24)
@@ -253,9 +262,15 @@ async function scenes(job, upright = false) {
   await page.goto(pathToFileURL(resolve('scene.html')).href)
   await page.evaluate(j => window.setup(j), job)
   const lengths = await page.evaluate(() => window.lengths)
-  const shot = async (scene, game, t, clear) => {
-    await page.evaluate(([s, g, x]) => window.shot(s, g, x), [scene, game, t])
-    return page.screenshot({ type: 'png', omitBackground: clear })
+  // (one at a time: Series Clips are made a few at once, all drawn on the one page)
+  let last = Promise.resolve()
+  const shot = (scene, game, t, clear) => {
+    const mine = last.then(async () => {
+      await page.evaluate(([s, g, x]) => window.shot(s, g, x), [scene, game, t])
+      return page.screenshot({ type: 'png', omitBackground: clear })
+    })
+    last = mine.catch(() => {})
+    return mine
   }
   return { lengths, shot, size: upright ? '1080:1920' : '1920:1080', close: () => browser.close() }
 }
@@ -280,7 +295,6 @@ async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal
   const slowEnd = item.slow ? Math.min(item.slow[1], frames - 30) : 0
   const slow = item.slow && slowEnd > item.slow[0] ? [item.slow[0], slowEnd] : null
   const length = (frames + (slow ? slow[1] - slow[0] : 0)) / CLIP_FPS
-  const coverAt = Math.max(0, length - cover?.length)
 
   // Two passes when it has a cover: the clip itself (slow motion, label), then the covers and whooshes laid on that —
   // slow motion's split-and-join and timed overlays in one graph can stall ffmpeg for good
@@ -304,10 +318,15 @@ async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal
   graph += `;[game]volume=${GAME_VOLUME},afade=t=in:d=0.2${tail ? '' : `,afade=t=out:st=${Math.max(0, length - 0.4)}:d=0.4`},apad[eased]`
   await ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1280x224', '-framerate', String(CLIP_FPS), '-i', raw, '-i', wav, '-loop', '1', '-i', label,
     '-filter_complex', graph, '-map', '[v]', '-map', '[eased]', '-t', String(length),
-    ...(base === out ? VIDEO : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', '-r', String(FPS)]), ...AUDIO, base])
+    ...(base === out ? VIDEO : ROUGH), ...AUDIO, base])
   await Promise.all([rm(raw), rm(wav)])
-  if (base === out) return tail
+  if (base !== out) await covers(base, length, whoosh, { reveal, cover }, out)
+  return tail
+}
 
+// A clip's covers laid on it (reveal: sliding out over its start; cover: the next one in over its end), each with its whoosh
+async function covers(base, length, whoosh, { reveal, cover }, out) {
+  const coverAt = Math.max(0, length - cover?.length)
   const inputs = ['-i', base], whooshes = []
   let g = '', v = '0:v', n = 1
   // (-reinit_filter 0: the browser saves a frame with nothing see-through as a PNG without alpha; that change mid-way
@@ -331,7 +350,223 @@ async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal
     `[0:a]${whooshes.map((_, i) => `[w${i}]`).join('')}amix=inputs=${whooshes.length + 1}:duration=first:normalize=0[mix]`
   await ffmpeg([...inputs, '-filter_complex', g, '-map', `[${v}]`, '-map', '[mix]', '-t', String(length), ...VIDEO, ...AUDIO, out])
   await rm(base)
-  return tail
+}
+
+// ── Series Clips ──
+// A play in the Series Clips' look (signed off 2026-12-23): at full speed, then again as a slow-motion replay moving in
+// on the action — the puck, or the player hurt — inside the scene page's "play" scene; the score changes as the goal
+// goes in, and a slanted band in the team's colours crosses the picture as the replay starts.
+const PLAY_UPRIGHT = { w: 1080, h: 810, x: 0, y: 444, W: 1080, H: 1920 }   // (the picture's place, as scene.html leaves it open)
+const LEAD = 90, AFTER = 36   // the replay, in the clip's frames: from this long before the moment to this long after it, at half speed
+const ZOOM = 2.1, ZOOM_IN = 50   // how close it moves in, over its first frames
+const CLIP_END = 1.6          // a clip's end card, seconds (the sound fading out under it)
+
+// The port's --track, read: where the view, the puck and the players are in each picture, and the moment to replay —
+// a goal's own frame; a post, the middle of its clip (it's recorded 2 seconds either side); an injury, the player going
+// down; a penalty shot that didn't go in, the puck reaching the net (NET_Y up the ice). at(k): the picture's place (of
+// 256 × 224) to look at in frame k, half frames too, moving smoothly.
+const NET_Y = 225
+function action(bytes, kind, goal, frames) {
+  const t = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length - bytes.length % 82)), rows = t.length / 41
+  // (a picture shows where things were a frame before)
+  const row = k => Math.min(rows - 1, Math.max(0, k - 1)) * 41
+  const place = (r, x, y, z) => [128 + x - t[r], 112 - (y - t[r + 1]) - 1.5 * z]
+  let moment = goal, who = -1
+  if (kind === 'injury') {
+    for (let k = 0; k < frames && who < 0; k++) for (let i = 0; i < 12; i++) if (t[row(k) + 7 + i * 3]) { who = i; moment = k; break }
+  } else if (kind === 'penalty-shot') {
+    // (from when the puck is put at centre ice: until then it lies where the play before ended, often by a net)
+    let far = 0, ready = false
+    for (let k = 0; k < frames; k++) {
+      const y = Math.abs(t[row(k) + 3])
+      if (!(ready ||= y < NET_Y / 4)) continue
+      if (y > far) { far = y; moment = k }
+      if (y >= NET_Y) break
+    }
+  }
+  const spot = k => { const r = row(k); return who < 0 ? place(r, t[r + 2], t[r + 3], t[r + 4]) : place(r, t[r + 5 + who * 3], t[r + 6 + who * 3], 0) }
+  const at = k => {
+    let w = 0, x = 0, y = 0
+    for (let d = -27; d <= 27; d++) { const e = Math.exp(-d * d / 162), p = spot(Math.round(k + d)); w += e; x += e * p[0]; y += e * p[1] }
+    return [x / w, y / w]
+  }
+  return { moment: Math.min(frames - 1, moment ?? Math.floor(frames / 2)), at }
+}
+// A part of the port's picture (x, y, w, h: of 1280 × 1120, its true shape) drawn at W × H, every pixel the average of
+// what it covers: sharp close up, smooth at full size
+function drawPart(src, x, y, w, h, W, H, out) {
+  const spans = (from, size, n, max) => Array.from({ length: n }, (_, i) => {
+    const a = from + i * size / n, b = a + size / n, first = Math.floor(a), last = Math.min(max - 1, Math.ceil(b) - 1), of = []
+    for (let p = first; p <= last; p++) of.push([Math.min(max - 1, Math.max(0, p)), (Math.min(b, p + 1) - Math.max(a, p)) / (b - a)])
+    return of
+  })
+  const cols = spans(x, w, W, 1280), lines = spans(y / 5, h / 5, H, 224), rowOf = {}
+  const wide = r => rowOf[r] ??= (() => {
+    const o = new Float32Array(W * 3)
+    for (let X = 0, q = 0; X < W; X++, q += 3) for (const [p, e] of cols[X]) {
+      const s = (r * 1280 + p) * 3
+      o[q] += src[s] * e; o[q + 1] += src[s + 1] * e; o[q + 2] += src[s + 2] * e
+    }
+    return o
+  })()
+  for (let Y = 0; Y < H; Y++) {
+    const [[r0, e0], second] = lines[Y], a = wide(r0), base = Y * W * 3
+    if (!second) for (let q = 0; q < W * 3; q++) out[base + q] = a[q] + 0.5
+    else { const b = wide(second[0]), e1 = second[1]; for (let q = 0; q < W * 3; q++) out[base + q] = a[q] * e0 + b[q] * e1 + 0.5 }
+  }
+}
+// A PNG's pixels (RGBA)
+async function pixels(png) {
+  const raw = `${png}.rgba`
+  await ffmpeg(['-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgba', raw])
+  const b = await readFile(raw)
+  await rm(raw)
+  return b
+}
+// A see-through picture (RGBA, w wide) laid on a frame (RGB, W wide) at x, y; dx: moved along, cut at its own edges
+function lay(frame, W, img, w, h, x, y, dx = 0) {
+  for (let Y = 0; Y < h; Y++) for (let X = Math.max(0, dx), end = Math.min(w, w + dx); X < end; X++) {
+    const s = (Y * w + X - dx) * 4, a = img[s + 3]
+    if (!a) continue
+    const d = ((y + Y) * W + x + X) * 3, b = 255 - a
+    frame[d] = (img[s] * a + frame[d] * b) / 255; frame[d + 1] = (img[s + 1] * a + frame[d + 1] * b) / 255; frame[d + 2] = (img[s + 2] * a + frame[d + 2] * b) / 255
+  }
+}
+// The picture's own part of a full-size scene (RGBA)
+function window94(img, { x, y, w, h, W }) {
+  const out = Buffer.allocUnsafe(w * h * 4)
+  for (let Y = 0; Y < h; Y++) img.copy(out, Y * w * 4, ((y + Y) * W + x) * 4, ((y + Y) * W + x + w) * 4)
+  return out
+}
+// Each frame is put together here and handed to ffmpeg whole, with sound exactly as long as the picture: ffmpeg made to
+// end by -t over endless silence (apad) never quits about one time in a hundred (2026-12-23: 2 of 186 runs; 0 of 336
+// without).
+// `view`: the scene page's game for it (its words, sides and score before and after); `card`: the end card's frames
+// (pixels), on the last picture (a clip); `tail`: the sound carried this long past the picture, given back as its own file (a video's
+// play); volume: the game's sound. → { length, tail }
+async function playClip94(ctx, sc, dir, seg, play, view, shape, out, { card, tail = 0, volume = 1, codec = VIDEO } = {}) {
+  await mkdir(dir, { recursive: true })
+  const { con, port, rom } = ctx, fps = con.fps, raw = join(dir, 'clip.rgb'), wav = join(dir, 'clip.wav'), trackFile = join(dir, 'clip.track')
+  const N = seg.frames, more = Math.round(TAIL * fps)
+  await con.play(port, rom, dir, seg, play, seg.start + N + more, raw, wav, trackFile)
+  const frames = Math.min(N, Math.floor((await stat(raw)).size / RAW_FRAME))
+  // (a goal recorded before its frame was: about where it goes in)
+  const { moment, at } = action(await readFile(trackFile), seg.kind, seg.kind === 'goal' ? play.goal ?? 158 : null, frames)
+  // (a fight's clip is its own ending: no replay)
+  const from = Math.max(0, moment - LEAD), to = seg.kind === 'fight' ? from : Math.min(frames, moment + AFTER)
+  const again = (to - from) * 2, shown = frames + again, length = shown / fps, hold = card ? Math.round(CLIP_END * fps) : 0
+
+  // the pictures around it: before the goal, after it, the replay
+  const drawn = async (scene, game) => {
+    const f = join(dir, 'scene.png')
+    await writeFile(f, await sc.shot(scene, game, 0, true))
+    return pixels(f)
+  }
+  const around = async (score, replay) => {
+    const img = await drawn('play', { ...view, score, replay }), frame = Buffer.alloc(shape.W * shape.H * 3)
+    lay(frame, shape.W, img, shape.W, shape.H, 0, 0)
+    return { frame, over: replay ? window94(img, shape) : null }   // (over: what's on the picture itself, the REPLAY tag)
+  }
+  const before = await around(view.before, false), after = await around(view.after, false), replay = again ? await around(view.after, true) : null
+  const band = again ? window94(await drawn('wipe', { who: view.side ? view[view.side] : null }), shape) : null
+  const swap = seg.kind === 'goal' ? moment : 0
+
+  // the sound: the play's, then the replay's (clipSound: nothing slowed), running on under the end card or as the tail
+  const w = wavData(await readFile(wav)), cut = k => Math.min(w.pcm.length, Math.round(k / fps * w.rate) * w.ch * 2)
+  const wavOf = pcm => Buffer.concat([wavHead(w.ch, w.rate, pcm.length), pcm])
+  const over = card ? CLIP_END : tail, sound = again
+    ? clipSound(wavOf(w.pcm.subarray(cut(from))), { slow: [0, (to - from) / fps], goal: (moment - from) / fps, length: again / fps, tail: over })
+    : { main: null, tail: over ? clipSound(wavOf(w.pcm.subarray(cut(frames))), { length: 0, tail: over }).tail : null }
+  const total = length + hold / fps, whole = Buffer.alloc(Math.round(total * w.rate) * w.ch * 2)
+  Buffer.concat([w.pcm.subarray(0, cut(frames)), ...(sound.main ? [wavData(sound.main).pcm] : []), ...(card ? [wavData(sound.tail).pcm] : [])]).copy(whole)
+  await writeFile(wav, wavOf(whole))
+  const tailFile = !card && sound.tail ? `${out}.tail.wav` : null
+  if (tailFile) await writeFile(tailFile, sound.tail)
+
+  const { p, done } = run(FFMPEG, ['-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${shape.W}x${shape.H}`, '-framerate', String(fps), '-i', '-', '-i', wav,
+    '-map', '0:v', '-map', '1:a', '-af', `volume=${volume},afade=t=in:d=0.1${card || tailFile ? '' : `,afade=t=out:st=${Math.max(0, length - 0.4)}:d=0.4`}`,
+    ...codec, ...AUDIO, '-movflags', '+faststart', out], { stdin: true })
+  p.stdin.on('error', () => {})   // (ffmpeg stopping early says why itself: `done`)
+  const { x: px, y: py, w: pw, h: ph, W } = shape, picture = Buffer.alloc(pw * ph * 3)
+  const file = await open(raw), src = Buffer.alloc(RAW_FRAME), sweep = 0.55 * fps, sweepAt = frames - 0.3 * fps
+  let read = -1, last
+  try {
+    for (let i = 0; i < shown + hold; i++) {
+      let frame
+      if (i < shown) {
+        const j = i - frames, k = j < 0 ? i : from + j / 2, f = Math.floor(k), scene = j >= 0 ? replay : i < swap ? before : after
+        if (f !== read) { await file.read(src, 0, RAW_FRAME, f * RAW_FRAME); read = f }
+        const e = j < 0 ? 0 : Math.min(1, j / ZOOM_IN), z = 1 + (ZOOM - 1) * e * e * (3 - 2 * e), w = 1280 / z, h = 1120 / z
+        const [x, y] = j < 0 ? [0, 0] : at(k), inside = (c, size, max) => Math.min(max - size, Math.max(0, c * 5 - size / 2))
+        drawPart(src, inside(x, w, 1280), inside(y, h, 1120), w, h, pw, ph, picture)
+        frame = Buffer.from(scene.frame)
+        for (let Y = 0; Y < ph; Y++) picture.copy(frame, ((py + Y) * W + px) * 3, Y * pw * 3, (Y + 1) * pw * 3)
+        if (scene.over) lay(frame, W, scene.over, pw, ph, px, py)
+        // the band crossing (drawn in the middle: moved from past the left edge to past the right)
+        const s = (i - sweepAt) / sweep
+        if (band && s >= 0 && s <= 1) lay(frame, W, band, pw, ph, px, py, Math.round((s * s * (3 - 2 * s) * 2 - 1) * pw))
+        last = frame
+      } else {
+        frame = Buffer.from(last)
+        lay(frame, W, card[Math.min(card.length - 1, i - shown)], W, shape.H, 0, 0)
+      }
+      if (!p.stdin.write(frame)) await Promise.race([new Promise(ok => p.stdin.once('drain', ok)), done])
+    }
+  } finally { await file.close() }
+  p.stdin.end()
+  await done
+  await Promise.all([rm(raw), rm(wav), rm(trackFile)])
+  return { length: total, tail: tailFile }
+}
+
+// A series' clips: each its own file, sent to the site as it's done (the Clips tab plays and downloads it at once), then
+// all of them in one zip. A few at a time: the drawing is one thread each.
+const AT_ONCE = 3
+async function seriesClips(job) {
+  log(`${job.name} · ${job.plays.length} clips`)
+  const ctx = await setup(job, job.games.map(g => [g.highlights, `${g.id}.bin`])), { dir } = ctx
+  const tell = (action, body = {}) => api(action, { id: job.id, kind: 'clips', ...body })
+  const send = async (n, file, body) => {
+    const { url } = await tell('file', { n, size: (await stat(file)).size })
+    const put = await fetch(url, { method: 'PUT', headers: { 'content-length': String((await stat(file)).size) }, body: Readable.toWeb(createReadStream(file)), duplex: 'half' })
+    if (!put.ok) throw new Error(`clip ${n} not saved: R2 said ${put.status}`)
+    await tell('saved', { n, ...body })
+  }
+  const sc = await scenes({ league: job.league.name }, true)
+  try {
+    const card = [], folder = join(dir, 'clips')
+    await mkdir(folder, { recursive: true })
+    await overlay(sc, 'card', 0, join(dir, 'card'))
+    for (let f = 0; f < Math.round(sc.lengths.card * FPS); f++) card.push(await pixels(join(dir, 'card', `${String(f).padStart(3, '0')}.png`)))
+    const games = new Map(job.games.map(g => [g.id, g])), segs = {}, total = job.plays.length, queue = [...job.plays]
+    for (const g of job.games) segs[g.id] = readHighlights(await readFile(join(dir, `${g.id}.bin`)))
+    let done = 0
+    // (the site is told one thing at a time: each save rewrites the list)
+    let line = Promise.resolve()
+    const inLine = f => { const mine = line.then(f); line = mine.catch(() => {}); return mine }
+    await tell('progress', { progress: `Clip 1 of ${total}`, pct: 0 })
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+      for (let play; (play = queue.shift());) {
+        const g = games.get(play.game_id), out = join(folder, play.file)
+        const view = { top: `${job.league.name} · Game ${play.game}`, away: g.away, home: g.home, side: play.side, label: play.label, player: play.player, before: play.before, after: play.after }
+        try {
+          await playClip94(ctx, sc, join(dir, `c${play.n}`), segs[g.id][play.clip], { ...play, args: g.args }, view, PLAY_UPRIGHT, out, { card })
+          await louden(out)
+          await inLine(async () => {
+            await send(play.n, out, { duration: Math.round(await duration(out)) })
+            done++
+            log(`clip ${done}/${total}: ${play.file}`)
+            if (done < total) await tell('progress', { progress: `Clip ${done + 1} of ${total}`, pct: Math.round(done / total * 100) })
+          })
+        } catch (err) { queue.length = 0; throw err }   // (one that can't be made stops the rest)
+      }
+    }))
+    await tell('progress', { progress: 'Zipping', pct: 100 })
+    const zip = join(dir, 'clips.zip')
+    await run('tar', ['-a', '-cf', zip, '-C', folder, ...job.plays.map(p => p.file)])
+    await send(0, zip)
+    await tell('finish', { status: 'ready' })
+  } finally { await sc.close() }
 }
 
 // A still picture for some seconds, with silence
@@ -401,7 +636,8 @@ async function setup(job, files) {
   await mkdir(dir, { recursive: true })
   const con = CONSOLES[job.console ?? 'gens'], rom = join(dir, job.console === 'snes' ? 'rom.smc' : 'rom.bin')
   await Promise.all([
-    download(job.port, join(dir, 'port.zip')), download(job.rom, rom), download(job.music, join(dir, 'music.mp3')),
+    PORTS ? copyFile(join(PORTS, `${job.console ?? 'gens'}.zip`), join(dir, 'port.zip')) : download(job.port, join(dir, 'port.zip')),
+    download(job.rom, rom), ...(job.music ? [download(job.music, join(dir, 'music.mp3'))] : []),
     ...files.map(([url, name]) => download(url, join(dir, name))),
   ])
   await run('tar', ['-xf', join(dir, 'port.zip'), '-C', dir])
@@ -417,9 +653,11 @@ async function setup(job, files) {
 // (a still part), sliding out over its first clip and in over the clip before; and a play's clip with its chip (the
 // site's words for the play, in the colours of the side that made it — wide, the scene page's chip scene; upright, the scene
 // page's frame around the picture). A play's clips come from its game's highlights.bin, downloaded as <game id>.bin.
-function makeLook({ dir, con, port, rom, whoosh, segs }, scx, pre, shape) {
-  const covers = {}, holds = {}
-  const cover = (scene, mi) => covers[`${scene}${mi}`] ??= overlay(scx, scene, mi, join(dir, `${pre}m${mi}-${scene}`))
+// view (the weekly Shorts: the Series Clips' look, upright alone): (mi, play) → what the play's picture goes in
+function makeLook(ctx, scx, pre, shape, view) {
+  const { dir, con, port, rom, whoosh, segs } = ctx
+  const slides = {}, holds = {}
+  const cover = (scene, mi) => slides[`${scene}${mi}`] ??= overlay(scx, scene, mi, join(dir, `${pre}m${mi}-${scene}`))
   const hold = (mi, seconds = HOLD) => holds[mi] ??= (async () => {
     const png = join(dir, `${pre}m${mi}-hold.png`), part = join(dir, `${pre}m${mi}-hold.mp4`)
     await writeFile(png, await scx.shot('hold', mi, 0, false))
@@ -429,6 +667,16 @@ function makeLook({ dir, con, port, rom, whoosh, segs }, scx, pre, shape) {
   // (frame: more for the upright frame — a Top 10's countdown number and game)
   const playClip = async (mi, play, out, { reveal, next, frame }) => {
     segs[play.game_id] ??= readHighlights(await readFile(join(dir, `${play.game_id}.bin`)))
+    if (view) {
+      const seg = segs[play.game_id][play.clip], base = reveal || next != null ? join(dir, 'base.mp4') : out
+      const { length, tail } = await playClip94(ctx, scx, dir, seg, play, view(mi, play), PLAY_UPRIGHT, base,
+        { tail: seg.kind === 'goal' ? TAIL : 0, volume: GAME_VOLUME, codec: base === out ? VIDEO : ROUGH })
+      if (base !== out) await covers(base, length, whoosh, {
+        reveal: reveal ? { frames: await cover('out', mi) } : null,
+        cover: next != null ? { frames: await cover('in', next), length: scx.lengths.in } : null,
+      }, out)
+      return tail
+    }
     // (its chip: the site's words for it and the side that made it; a site from before chips, the reel's title)
     const label = join(dir, 'label.png'), chip = { label: play.chip ?? play.title.split(' · ')[0], who: play.who ?? null }
     await writeFile(label, await scx.shot(shape === WIDE ? 'chip' : 'frame', shape === WIDE ? chip : { mi, ...chip, ...frame }, 0, true))
@@ -469,8 +717,12 @@ async function weekly(job) {
     let done = 0
     const parts = [join(dir, 'intro.mp4')], starts = []   // starts: each matchup's first part (its cover's hold)
     const tails = []                                      // goals' horns running on: { file, after: the parts before it }
-    const look = (scx, pre, shape) => makeLook(ctx, scx, pre, shape)
-    const wide = look(sc, '', WIDE), { hold, playClip } = wide
+    // (the Shorts' plays, in the Series Clips' look: the game's own two sides, whichever way round the matchup is)
+    const view = (mi, play) => {
+      const m = job.matchups[mi], g = job.games.find(x => x.id === play.game_id), [away, home] = g.away.coach === m.left.coach ? [m.left, m.right] : [m.right, m.left]
+      return { top: `${job.league.name} · ${day(g.played_at)}`, away, home, side: play.side, label: play.chip, player: play.player, before: play.before, after: play.after }
+    }
+    const { hold, playClip } = makeLook(ctx, sc, '', WIDE)
 
     // Short 1 (upright; also the file for X, TikTok and Instagram): the thumbnail's picture a split second (X and TikTok
     // show a video's first frame before it plays), the teaser — the week's best goal — then the intro, each other play
@@ -549,7 +801,7 @@ async function weekly(job) {
     await api('progress', { id: job.id, progress: 'Short 1', pct: 100 })
     const vsc = await scenes(sceneJob, true)
     try {
-      const vIntro = join(dir, 'v-intro.mp4'), upright = look(vsc, 'v-', UPRIGHT)
+      const vIntro = join(dir, 'v-intro.mp4'), upright = makeLook(ctx, vsc, 'v-', UPRIGHT, view)
       await intro(vsc, whoosh, vIntro)
       shorts.push({ ...job.shorts[0], ...await shortCut(upright, 'short1', vIntro, picks, teaser) })
 
@@ -819,10 +1071,23 @@ const later = at => at && new Date(at).getTime() > Date.now() + 60_000 ? new Dat
 // leagues on the same video day are all made that morning. A failed one is marked and the next one goes on; one
 // YouTube refuses for the day waits, and the run stops (the site gives nothing more for a while).
 let made1 = 0
-for (;;) {
-const { job } = await api('claim')
+if (PREVIEW) {
+  const [league_id, week_start] = PREVIEW.split(' '), { job } = await api('preview', { league_id, week_start })
+  const made = await weekly(job)
+  log(`made ${made.video} (${clock(made.duration)}) and ${made.shorts.map(s => s.file).join(', ')}`)
+}
+for (; !PREVIEW;) {
+const { job } = await api('claim', { only: ONLY })
 if (!job) { log(made1 ? `Done: ${made1} made.` : 'Nothing waiting.'); break }
 made1++
+if (job.kind === 'clips') {
+  try { await seriesClips(job); log(`${job.name}: ready`) } catch (err) {
+    log('failed:', err.message)
+    await api('finish', { id: job.id, kind: 'clips', status: 'failed', error: err.message }).catch(() => {})
+    process.exitCode = 1
+  }
+  continue
+}
 if (job.kind === 'upload') {
   // a Short left waiting: its saved file uploaded as it is (its time passed: public at once)
   try {
