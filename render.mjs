@@ -195,7 +195,7 @@ const CONSOLES = {
       const state = join(dir, 'clip.state'), [p1, p2] = scripts(seg)
       await Promise.all([writeFile(state, seg.state), writeFile(join(dir, 'p1.txt'), p1), writeFile(join(dir, 'p2.txt'), p2)])
       await run(port, ['--headless', '--rom', rom, '--load-state', state, '--input', join(dir, 'p1.txt'), '--input2', join(dir, 'p2.txt'),
-        '--frames', String(frames), '--wav', wav, '--video', raw])
+        '--frames', String(frames + rejoined(seg)), '--wav', wav, '--video', raw])
     },
   },
   snes: {
@@ -221,6 +221,16 @@ const CONSOLES = {
       await rm(pcm)
     },
   },
+}
+
+// gens94 stops (--frames) by the game's own frame count, which after a rejoin runs on from before the drop while the
+// recording's starts afresh: how far ahead it is (0 without a rejoin). A state: "MDRS", its version, then sections (tag,
+// size, bytes); the count is the last of the five u64s after the NHL section's first 12 bytes
+function rejoined({ state, start }) {
+  const b = Buffer.from(state.buffer, state.byteOffset, state.length)
+  let at = 8
+  while (b.toString('latin1', at, at + 4) !== 'NHL ') at += 8 + b.readUInt32LE(at + 4)
+  return Number(b.readBigUInt64LE(at + 8 + 12 + 32)) - start
 }
 
 // A clip's buttons as gens94's scripts (FRAME:BUTTONS, changes only, by the console's frame)
@@ -628,6 +638,9 @@ async function playGame({ dir, con, port, rom }, game, out) {
   for (let k = from; k < chunks.length; k++) {
     const c = chunks[k], raw = join(dir, 'game.rgb'), wav = join(dir, 'game.wav'), piece = join(dir, `${game.id}-p${k}.mp4`)
     await con.play(port, rom, dir, c, { args: [...(game.args ?? []), ...(c.quick ? ['--quick-boot'] : [])] }, c.start + c.frames, raw, wav)
+    // (never a game with a piece missing: more than a second short fails the video)
+    const got = Math.floor((await stat(raw)).size / RAW_FRAME)
+    if (got < c.frames - 60) throw new Error(`game ${game.id}, chunk ${c.n}: ${got} of ${c.frames} frames played`)
     const skip = k === from && play != null ? Math.max(0, play - c.start) : 0
     await ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1280x224', '-framerate', String(con.fps), '-i', raw,
       '-vf', `trim=start_frame=${skip},setpts=PTS-STARTPTS,${PICTURE}`, '-an', ...VIDEO, piece])
