@@ -514,8 +514,8 @@ async function playClip94(ctx, sc, dir, seg, play, view, shape, out, { card, tai
   return { length: total, tail: tailFile }
 }
 
-// A series' clips: each its own file, sent to the site as it's done (the Clips tab plays and downloads it at once), then
-// all of them in one zip. A few at a time: the drawing is one thread each.
+// The clips picked from a series: each its own file, sent to the site as it's done (the Clips tab plays and downloads it
+// at once). A few at a time: the drawing is one thread each.
 const AT_ONCE = 3
 async function seriesClips(job) {
   log(`${job.name} · ${job.plays.length} clips`)
@@ -536,7 +536,7 @@ async function seriesClips(job) {
     const games = new Map(job.games.map(g => [g.id, g])), segs = {}, total = job.plays.length, queue = [...job.plays]
     for (const g of job.games) segs[g.id] = readHighlights(await readFile(join(dir, `${g.id}.bin`)))
     let done = 0
-    // (the site is told one thing at a time: each save rewrites the list)
+    // (the site is told one thing at a time: its count stays in order)
     let line = Promise.resolve()
     const inLine = f => { const mine = line.then(f); line = mine.catch(() => {}); return mine }
     await tell('progress', { progress: `Clip 1 of ${total}`, pct: 0 })
@@ -545,6 +545,7 @@ async function seriesClips(job) {
         const g = games.get(play.game_id), out = join(folder, play.file)
         const view = { top: `${job.league.name} · Game ${play.game}`, away: g.away, home: g.home, side: play.side, label: play.label, player: play.player, before: play.before, after: play.after }
         try {
+          await tell('making', { n: play.n })
           await playClip94(ctx, sc, join(dir, `c${play.n}`), segs[g.id][play.clip], { ...play, args: g.args }, view, PLAY_UPRIGHT, out, { card })
           await louden(out)
           await inLine(async () => {
@@ -556,10 +557,6 @@ async function seriesClips(job) {
         } catch (err) { queue.length = 0; throw err }   // (one that can't be made stops the rest)
       }
     }))
-    await tell('progress', { progress: 'Zipping', pct: 100 })
-    const zip = join(dir, 'clips.zip')
-    await run('tar', ['-a', '-cf', zip, '-C', folder, ...job.plays.map(p => p.file)])
-    await send(0, zip)
     await tell('finish', { status: 'ready' })
   } finally { await sc.close() }
 }
