@@ -989,7 +989,8 @@ async function topTen(ctx, job, sceneJob) {
   if (last) picks.push(last)
   if (!picks.length) return null
   await api('progress', { id: job.id, progress: 'Top 10', pct: 100 })
-  const vsc = await scenes({ ...sceneJob, words: ['Top 10', 'Plays'], range: `${sceneJob.range} · ${job.round}` }, true)
+  // (the intro ends on the matchup's card, not Game 1's)
+  const vsc = await scenes({ ...sceneJob, words: ['Top 10', 'Plays'], range: `${sceneJob.range} · ${job.round}`, games: sceneJob.games.slice(-1) }, true)
   try {
     // (each side in its place the whole countdown, whoever was home that game)
     const view = (num, play) => ({ top: `${job.league.name} · ${job.round}`, away: job.left, home: job.right, num, side: play.who && (play.who.coach === job.left.coach ? 'away' : 'home'), label: play.chip, player: play.player })

@@ -6,7 +6,8 @@
 <!--
   The weekly video's moving pictures: render.mjs opens this at
   960 × 540 (drawn at 2×: 1920 × 1080), calls setup(job) once, then shot(scene, game, t) for each frame:
-    intro      the week's teams as a wall of logos, the title, the wall splitting as game 0's cover slides in (opaque)
+    intro      the week's teams as a wall of logos (only two: one big logo each), the title, the wall splitting as
+               game 0's cover slides in (opaque)
     hold       a game's cover, still, with its score
     in / out   a game's cover sliding in / out (transparent around it: laid over the clips)
     end        the end screen: the wall flying back in over the last clip (transparent until it's closed), then the
@@ -105,6 +106,36 @@
   .v .end .tag { font-size: 15px; letter-spacing: .16em; line-height: 1.6; }
   .v .end .tag i { display: block; font-style: normal; }
   i { font-style: normal; } .v .dot { display: none; }
+
+  /* two teams only (a playoff series): in the wall's place each side's colour with one big logo, meeting on the covers'
+     slant — side by side, upright one above the other — and the words between the logos, which stay bright */
+  .wall.duo { display: block; }
+  .duo .tile { position: absolute; inset: 0; }
+  .duo .t0 { --x: 14%; --y: 50%; clip-path: polygon(0 0, calc(63.2% + 3px) 0, calc(36.8% + 3px) 100%, 0 100%); }
+  .duo .t1 { --x: 86%; --y: 50%; clip-path: polygon(63.2% 0, 100% 0, 100% 100%, 36.8% 100%); }
+  .duo .tile .in::after { background: radial-gradient(ellipse 45% 90% at var(--x) var(--y), transparent 20%, rgba(0,0,0,.5)); }
+  .duo .tile .in > * { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; }
+  .duo .tile .in > img { width: 200px; height: 200px; max-width: none; max-height: none; }
+  .duo .tile .in > .av { width: 190px; height: 190px; font-size: 96px; }
+  .duo .tile .in > .abv { font-size: 72px; }
+  .duo ~ .title .shade, .duo ~ .end .shade { background: linear-gradient(90deg, rgba(11,9,16,.1) 0 20%, rgba(11,9,16,.9) 32% 68%, rgba(11,9,16,.1) 80%); }
+  .duo ~ .title :is(.ck, .c1, .c2, .cd) { left: 0; right: 0; width: fit-content; margin: 0 auto; white-space: nowrap; }
+  .duo ~ .title .ck { top: 142px; font-size: 16px; letter-spacing: .24em; }
+  .duo ~ .title .c1 { top: 172px; font-size: 92px; }
+  .duo ~ .title .c2 { top: 262px; font-size: 76px; }
+  .duo ~ .title .cd { top: 356px; }
+  .duo ~ .end .word { font-size: 92px; }
+  .duo ~ .end .word span { display: block; }
+  .v .duo .t0 { --x: 50%; --y: 19%; clip-path: polygon(0 0, 100% 0, 100% calc(40% + 3px), 0 calc(52% + 3px)); }
+  .v .duo .t1 { --x: 50%; --y: 80%; clip-path: polygon(0 52%, 100% 40%, 100% 100%, 0 100%); }
+  .v .duo .tile .in::after { background: radial-gradient(ellipse 90% 40% at var(--x) var(--y), transparent 20%, rgba(0,0,0,.5)); }
+  .v .duo .tile .in > img { width: 230px; }
+  .v .duo ~ .title .shade, .v .duo ~ .end .shade { background: linear-gradient(180deg, rgba(11,9,16,.1) 0 24%, rgba(11,9,16,.9) 35% 64%, rgba(11,9,16,.1) 76%); }
+  .v .duo ~ .title :is(.ck, .c1, .c2, .cd) { right: auto; margin: 0; }
+  .v .duo ~ .title .ck { left: 64px; top: 330px; }
+  .v .duo ~ .title .c1 { left: 60px; top: 356px; font-size: 96px; }
+  .v .duo ~ .title .c2 { left: 60px; top: 446px; font-size: 60px; }
+  .v .duo ~ .title .cd { left: 64px; top: 524px; }
 
   /* a play's chip: the side
      that made the play — its colour on the covers' 115° slant, ending in a white stripe and its second colour; its logo
@@ -258,8 +289,16 @@ function fitWords(root) {
   root.querySelectorAll('.fit').forEach(e => { let z = 48; e.style.fontSize = `${z}px`; while (e.scrollWidth > e.clientWidth && z > 20) e.style.fontSize = `${--z}px` })
 }
 
-// the week's teams as a full wall (spare cells: the teams again from the middle, so a logo doesn't sit beside itself)
+// the week's teams as a full wall (spare cells: the teams again from the middle, so a logo doesn't sit beside itself);
+// only two teams (a playoff series): one big logo each
+const duo = () => job.teams.length === 2
 function wallHtml(extra = '') {
+  if (duo()) {
+    $('#root').dataset.cols = 2
+    // (both the same colour: the second a shade darker, as on a cover)
+    const [a, b] = job.teams.map(t => t.color ?? '#2b2d31'), fill = [a, b.toLowerCase() === a.toLowerCase() ? `color-mix(in srgb, ${b} 70%, #000)` : b]
+    return `<div class="wall duo${extra}">${extra ? '<div class="bg"></div>' : ''}${job.teams.map((t, i) => `<div class="tile t${i}"><div class="in" style="--c:${esc(fill[i])}">${logo(t)}</div></div>`).join('')}</div>`
+  }
   const teams = job.teams, [, c, r] = WALLS.find(([max]) => teams.length <= max) ?? WALLS[WALLS.length - 1], cells = c * r
   const filled = Array.from({ length: cells }, (_, i) => i < teams.length ? teams[i] : teams[(Math.floor(teams.length / 2) + i - teams.length) % teams.length])
   $('#root').dataset.cols = c
@@ -307,7 +346,11 @@ window.shot = async (scene, game, t) => {
   } else if (scene === 'intro') {
     const tiles = [...root.querySelectorAll('.tile')], cols = +root.dataset.cols
     tiles.forEach((tile, i) => {
-      at(tile.firstElementChild, [{ transform: 'scale(.2) rotate(-8deg)', opacity: 0 }, { transform: 'scale(1) rotate(0)', opacity: 1 }], i * 0.84 / Math.max(1, tiles.length - 1), 0.32 * S, 'cubic-bezier(.2,1.4,.4,1)')
+      if (duo()) {
+        // (the two colours meet from either side, then each logo pops)
+        at(tile.firstElementChild, [{ transform: `translateX(${i ? 100 : -100}%)` }, { transform: 'translateX(0)' }], 0, 0.4, SNAP_IN)
+        at(tile.firstElementChild.firstElementChild, [{ scale: .2, rotate: '-8deg', opacity: 0 }, { scale: 1, rotate: '0deg', opacity: 1 }], 0.3 + i * 0.15, 0.45, 'cubic-bezier(.2,1.4,.4,1)')
+      } else at(tile.firstElementChild, [{ transform: 'scale(.2) rotate(-8deg)', opacity: 0 }, { transform: 'scale(1) rotate(0)', opacity: 1 }], i * 0.84 / Math.max(1, tiles.length - 1), 0.32 * S, 'cubic-bezier(.2,1.4,.4,1)')
       at(tile, [{ transform: 'translateX(0)' }, { transform: `translateX(${i % cols < cols / 2 ? -260 : 260}%)` }], T.split, T.cover, SNAP_OUT, true)
     })
     const q = s => root.querySelector(s), ia = (el, f, off, dur, e) => at(el, f, T.title + off * S, dur * S, e)
