@@ -310,9 +310,9 @@ async function clip(dir, con, port, rom, seg, item, label, whoosh, out, { reveal
   // size, see-through around it)
   graph += `;[pic][2:v]overlay=0:0:shortest=1[v]`
   // (the game's sound eased in, and out unless its horn runs on into what follows)
-  graph += `;[game]volume=${GAME_VOLUME},afade=t=in:d=0.2${tail ? '' : `,afade=t=out:st=${Math.max(0, length - 0.4)}:d=0.4`},apad[eased]`
+  graph += `;[game]volume=${GAME_VOLUME},afade=t=in:d=0.2${tail ? '' : `,afade=t=out:st=${Math.max(0, length - 0.4)}:d=0.4`}[eased]`
   await ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1280x224', '-framerate', String(CLIP_FPS), '-i', raw, '-i', wav, '-loop', '1', '-i', label,
-    '-filter_complex', graph, '-map', '[v]', '-map', '[eased]', '-t', String(length),
+    '-filter_complex', graph, '-map', '[v]', '-map', '[eased]',
     ...(base === out ? VIDEO : ROUGH), ...AUDIO, base])
   await Promise.all([rm(raw), rm(wav)])
   if (base !== out) await covers(base, length, whoosh, { reveal, cover }, out)
@@ -565,11 +565,15 @@ async function seriesClips(job) {
 const still = (png, seconds, out) => ffmpeg(['-loop', '1', '-framerate', String(FPS), '-t', String(seconds), '-i', png, '-f', 'lavfi', '-t', String(seconds), '-i', 'anullsrc=r=48000:cl=stereo',
   ...VIDEO, ...AUDIO, '-shortest', out])
 
+// A sound made exactly this long, silence after it if it's shorter: never endless silence (a bare apad) cut by -t, which
+// leaves ffmpeg running about one time in a hundred (playClip94)
+const exactly = seconds => `apad=whole_dur=${seconds},atrim=end=${seconds}`
+
 // The intro: the scene page's frames straight into ffmpeg, a whoosh as the first cover slides in
 async function intro(sc, whoosh, out) {
   const n = Math.round(sc.lengths.intro * FPS)
   const { p, done } = run(FFMPEG, ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(FPS), '-i', '-', '-i', whoosh,
-    '-filter_complex', `[1:a]adelay=${Math.round(sc.lengths.whoosh * 1000)}:all=1,apad[a]`, '-map', '0:v', '-map', '[a]', '-t', String(n / FPS), ...VIDEO, ...AUDIO, out], { stdin: true })
+    '-filter_complex', `[1:a]adelay=${Math.round(sc.lengths.whoosh * 1000)}:all=1,${exactly(n / FPS)}[a]`, '-map', '0:v', '-map', '[a]', ...VIDEO, ...AUDIO, out], { stdin: true })
   for (let f = 0; f < n; f++) {
     if (!p.stdin.write(await sc.shot('intro', 0, f / FPS, false))) await new Promise(ok => p.stdin.once('drain', ok))
   }
@@ -586,8 +590,8 @@ async function endScreen(sc, last, whoosh, out, seconds = sc.lengths.end) {
   const n = Math.round(seconds * FPS), moving = Math.round(sc.lengths.endMoves * FPS)
   const { p, done } = run(FFMPEG, ['-loglevel', 'error', '-y', '-loop', '1', '-framerate', String(FPS), '-i', lastFrame,
     '-reinit_filter', '0', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(FPS), '-i', '-', '-i', whoosh,
-    '-filter_complex', `[0:v]scale=${sc.size},format=rgba[bg];[bg][1:v]overlay=0:0:shortest=1,fade=t=out:st=${seconds - 1}:d=1[v];[2:a]apad[a]`,
-    '-map', '[v]', '-map', '[a]', '-t', String(n / FPS), ...VIDEO, ...AUDIO, out], { stdin: true })
+    '-filter_complex', `[0:v]scale=${sc.size},format=rgba[bg];[bg][1:v]overlay=0:0:shortest=1,fade=t=out:st=${seconds - 1}:d=1[v];[2:a]${exactly(n / FPS)}[a]`,
+    '-map', '[v]', '-map', '[a]', ...VIDEO, ...AUDIO, out], { stdin: true })
   let frame
   for (let f = 0; f < n; f++) {
     if (f < moving) frame = await sc.shot('end', 0, f / FPS, true)
