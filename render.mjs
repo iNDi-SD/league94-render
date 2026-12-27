@@ -745,11 +745,7 @@ async function weekly(job) {
       cutParts.push(cutEnd)
       const { file, at: cutAt } = await finishVideo(dir, name, cutParts, cutTails)
       log(`${name}: ${picks.length + (teaser ? 1 : 0)} plays, ${clock(cutAt(cutParts.length))}`)
-      // its thumbnail too, the same picture: YouTube picks a Short's own frame from inside it, and some weeks that was
-      // the logo wall before the title landed (the user, 2026-12-23)
-      const thumb = join(dir, `${name}-thumb.jpg`)
-      await ffmpeg(['-i', posterPng, '-q:v', '3', thumb])
-      return { file, thumb }
+      return { file }
     }
 
     await intro(sc, whoosh, parts[0])
@@ -1051,12 +1047,19 @@ async function upload(made, publishAt) {
   const sent = await fetch(start.headers.get('location'), { method: 'PUT', headers: { ...auth, 'content-type': 'video/mp4', 'content-length': String(size) }, body: Readable.toWeb(createReadStream(made.video)), duplex: 'half' })
   const video = await sent.json()
   if (!sent.ok || !video.id) throw new Error(`YouTube upload failed (${sent.status}): ${JSON.stringify(video).slice(0, 200)}`)
-  // (a thumbnail that doesn't go leaves YouTube's own frame; Shorts 2 and 3 and a Top 10 have none: YouTube's pick of
-  // their gameplay is fine — Short 1 has its titled wall)
-  if (!made.thumb) return video.id
+  // (a thumbnail that doesn't go leaves YouTube's own frame)
   const thumb = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${video.id}`, { method: 'POST', headers: { ...auth, 'content-type': 'image/jpeg' }, body: await readFile(made.thumb) })
   if (!thumb.ok) log(`thumbnail not set (${thumb.status})`)
   return video.id
+}
+
+// An upright video's thumbnail, a frame of its file: Short 1 and a Top 10 open on their title card; Shorts 2 and 3, their
+// first play with its name (2.6 s in, about where a goal goes in). Left to itself YouTube also shows the end screen's logo
+// wall coming in (the user, 2026-12-27).
+async function uprightThumb(file, kind, slot) {
+  const thumb = file.replace(/\.mp4$/, '-thumb.jpg')
+  await ffmpeg(['-ss', kind === 'top10' || slot === 1 ? '0.1' : '2.6', '-i', file, '-frames:v', '1', '-q:v', '3', thumb])
+  return thumb
 }
 
 // A Short's or Top 10's description: linking its video (and a Top 10, the bracket)
@@ -1091,12 +1094,7 @@ if (job.kind === 'upload') {
     const file = join(WORK, `${job.id}.mp4`)
     await mkdir(WORK, { recursive: true })
     await download(job.file, file)
-    // (a weekly Short 1 opens on its thumbnail's picture: its first frame is the thumbnail)
-    let thumb
-    if (job.short === 'short' && job.slot === 1) {
-      thumb = join(WORK, `${job.id}-thumb.jpg`)
-      await ffmpeg(['-ss', '0.1', '-i', file, '-frames:v', '1', '-q:v', '3', thumb])
-    }
+    const thumb = await uprightThumb(file, job.short, job.slot)
     const at = later(job.publish_at)
     const sid = await upload({ video: file, thumb, title: job.title, description: shortText(job.short, job.parent_youtube_id, job.bracket), tag: CONSOLES[job.console]?.tag ?? 'NHL 94' }, at)
     log(`${job.short} uploaded: https://www.youtube.com/shorts/${sid}${at ? ` (public at ${at})` : ''}`)
@@ -1141,7 +1139,7 @@ try {
         const at = later(s.publish_at)
         let sid = null, error
         if (!full) {
-          try { sid = await upload({ video: s.file, thumb: s.thumb, title: s.title, description: shortText(s.kind, id, job.league?.bracket), tag: made.tag }, at) } catch (err) {
+          try { sid = await upload({ video: s.file, thumb: await uprightThumb(s.file, s.kind, s.slot), title: s.title, description: shortText(s.kind, id, job.league?.bracket), tag: made.tag }, at) } catch (err) {
             if (err.limit) full = true
             else error = err.message
           }
