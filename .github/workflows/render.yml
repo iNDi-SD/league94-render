@@ -15,15 +15,20 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
-      # Anything to make? (a video waiting and one of the day's uploads left) — else stop before setting anything up
+      # Anything to make? (a video waiting and one of the day's uploads left) — else stop before setting anything up.
+      # No proper answer after a few tries (the site down, a wrong secret): the run fails, so it's seen
       - name: Ask the site
         id: peek
         shell: bash
         env:
           RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
         run: |
-          make=$(curl -s -X POST -H 'content-type: application/json' -H "x-render-secret: $RENDER_SECRET" -d '{"action":"peek"}' https://www.league94.com/api/youtube/render | grep -o '"make":true' || true)
-          echo "make=${make:+yes}" >> "$GITHUB_OUTPUT"
+          answer=$(curl -sS --fail --max-time 30 --retry 4 --retry-delay 15 --retry-all-errors -X POST -H 'content-type: application/json' -H "x-render-secret: $RENDER_SECRET" -d '{"action":"peek"}' https://www.league94.com/api/youtube/render || true)
+          case "$answer" in
+            *'"make":true'*) echo "make=yes" >> "$GITHUB_OUTPUT" ;;
+            *'"make":false'*) echo "Nothing to make." ;;
+            *) echo "::error::The site didn't answer: is league94.com up, and RENDER_SECRET the same as its YOUTUBE_RENDER_SECRET?"; exit 1 ;;
+          esac
       - if: steps.peek.outputs.make == 'yes'
         uses: actions/checkout@v4
       - if: steps.peek.outputs.make == 'yes'

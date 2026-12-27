@@ -1131,7 +1131,7 @@ try {
     // The week's Shorts, each scheduled for its slot (passed: public at once), linking the full video — or a series'
     // Top 10, at the series video's time, linking it and the bracket; each its own row on the site and its file kept
     // for the download. One YouTube refuses for the day keeps its file and waits for a later run; one that fails
-    // otherwise is left out; the rest go on.
+    // otherwise is marked failed, its file kept for Broadcasting's Retry; the rest go on.
     const shorts = job.kind === 'series'
       ? (made.top10 ? [{ slot: 1, file: made.top10, publish_at: job.publish_at, kind: 'top10', title: job.top10Title }] : [])
       : made.shorts.map(s => ({ ...s, kind: 'short', title: made.shortTitle }))
@@ -1139,20 +1139,24 @@ try {
     for (const s of shorts) {
       try {
         const at = later(s.publish_at)
-        let sid = null
+        let sid = null, error
         if (!full) {
           try { sid = await upload({ video: s.file, thumb: s.thumb, title: s.title, description: shortText(s.kind, id, job.league?.bracket), tag: made.tag }, at) } catch (err) {
-            if (!err.limit) throw err
-            full = true
+            if (err.limit) full = true
+            else error = err.message
           }
         }
-        log(sid ? `${s.kind} ${s.slot}: https://www.youtube.com/shorts/${sid}${at ? ` (public at ${at})` : ''}` : `${s.kind} ${s.slot}: waiting (the daily upload limit)`)
+        log(sid ? `${s.kind} ${s.slot}: https://www.youtube.com/shorts/${sid}${at ? ` (public at ${at})` : ''}` : `${s.kind} ${s.slot}: ${error ? `not uploaded: ${error}` : 'waiting (the daily upload limit)'}`)
         const body = await readFile(s.file)
-        const { short_id, url } = await api('short', { id: job.id, slot: s.slot, kind: s.kind, size: body.length, youtube_id: sid ?? undefined, status: sid ? (at ? 'scheduled' : 'public') : 'waiting', title: s.title, publish_at: s.publish_at, duration: Math.round(await duration(s.file)) })
-        const put = await fetch(url, { method: 'PUT', body })
-        if (put.ok) await api('shortfile', { id: short_id })
-        else log(`${s.kind} ${s.slot} file not saved: R2 said ${put.status}`)
-      } catch (err) { log(`${s.kind} ${s.slot} not uploaded:`, err.message) }
+        const { short_id, url } = await api('short', { id: job.id, slot: s.slot, kind: s.kind, size: body.length, youtube_id: sid ?? undefined, status: sid ? (at ? 'scheduled' : 'public') : error ? 'failed' : 'waiting', error, title: s.title, publish_at: s.publish_at, duration: Math.round(await duration(s.file)) })
+        // (three tries: without its file, one still to upload can't be)
+        for (let tries = 3; tries--;) {
+          const put = await fetch(url, { method: 'PUT', body }).catch(err => ({ status: err.message }))
+          if (put.ok) { await api('shortfile', { id: short_id }); break }
+          log(`${s.kind} ${s.slot} file not saved: ${put.status}`)
+          if (tries) await new Promise(ok => setTimeout(ok, 5000))
+        }
+      } catch (err) { log(`${s.kind} ${s.slot} not saved:`, err.message) }
     }
     await api('finish', { id: job.id, status: publishAt ? 'scheduled' : 'public', youtube_id: id, ...details })
     if (full) break
