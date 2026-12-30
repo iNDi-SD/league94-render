@@ -8,7 +8,7 @@
 // the site's name and address), the theme fading out under it.
 // Series Clips (the site's Clips tab): each play of a series its own short upright clip — at "Series Clips" below.
 // To try things out:
-//   PREVIEW="<league id> <week start>": that week's video and Short 1, left in WORK — nothing
+//   PREVIEW="<league id> <week start> [shorts]": that week's video and Short 1 (or its Shorts alone), left in WORK — nothing
 //     taken from the site's list, nothing told to it, nothing uploaded
 //   ONLY=clips: takes Series Clips alone · PORTS=<folder>: plays that folder's gens.zip / snes.zip, not the site's
 import { spawn } from 'node:child_process'
@@ -683,6 +683,7 @@ function makeLook(ctx, scx, pre, view) {
   return { sc: scx, hold, playClip }
 }
 
+// A week's video and its Shorts; shorts_only (a week with few season games: the site's rule): the Shorts alone, `video` null
 async function weekly(job) {
   job.shorts ??= []   // (a site from before Shorts sends none)
   // Everything first: the links last 2 minutes
@@ -748,6 +749,8 @@ async function weekly(job) {
       return { file }
     }
 
+    let video = null, chapters, length
+    if (!job.shorts_only) {
     await intro(sc, whoosh, parts[0])
     for (const [mi, m] of job.matchups.entries()) {
       starts.push(parts.length)
@@ -765,10 +768,13 @@ async function weekly(job) {
     const end = join(dir, 'end.mp4')
     await endScreen(sc, parts[parts.length - 1], whoosh, end)
     parts.push(end)
-    const { file: video, at } = await finishVideo(dir, 'video', parts, tails)
+    const { file, at } = await finishVideo(dir, 'video', parts, tails)
+    video = file
+    length = Math.round(at(parts.length))
     // Where each matchup starts (from the moment its cover slides in; kept by the site for jumping to a game — the
     // description has no timestamps, the user's call)
-    const chapters = job.matchups.map((m, mi) => ({ game_id: m.plays[0].game_id, start: mi ? Math.max(0, Math.round(at(starts[mi]) - sc.lengths.in)) : 0 }))
+    chapters = job.matchups.map((m, mi) => ({ game_id: m.plays[0].game_id, start: mi ? Math.max(0, Math.round(at(starts[mi]) - sc.lengths.in)) : 0 }))
+    }
 
     // The Shorts (none when the week has them already: a Make Again of the weekly video leaves them), upright — their
     // own scene page at 1080 × 1920, the game's picture across the width under the frame
@@ -835,7 +841,7 @@ async function weekly(job) {
     await ffmpeg(['-i', join(dir, 'thumb.png'), '-q:v', '3', thumb])
     // the Shorts' own text: every one the same title; the full video linked once it's up (main loop)
     const shortTitle = `NHL94 Top Plays ${span} 🏒🔥`
-    return { video, shorts, shortTitle, thumb, title, description, chapters, duration: Math.round(at(parts.length)), tag: ctx.con.tag }
+    return { video, shorts, shortTitle, thumb, title, description, chapters, duration: length, tag: ctx.con.tag }
   } finally { await sc.close() }
 }
 
@@ -1062,8 +1068,8 @@ async function uprightThumb(file, kind, slot) {
   return thumb
 }
 
-// A Short's or Top 10's description: linking its video (and a Top 10, the bracket)
-const shortText = (kind, videoId, bracket) => [kind === 'top10' ? `Full series: https://youtu.be/${videoId}` : `Full highlights: https://youtu.be/${videoId}`,
+// A Short's or Top 10's description: linking its video (a week of Shorts only: the standings) and, a Top 10, the bracket
+const shortText = (kind, videoId, bracket, standings) => [kind === 'top10' ? `Full series: https://youtu.be/${videoId}` : videoId ? `Full highlights: https://youtu.be/${videoId}` : `View Standings ${standings}`,
   ...(kind === 'top10' ? [`View Bracket ${bracket}`] : []), '', FOOTER, '', '#NHL94 #NHL #esports'].join('\n')
 const later = at => at && new Date(at).getTime() > Date.now() + 60_000 ? new Date(at).toISOString() : null
 
@@ -1072,9 +1078,9 @@ const later = at => at && new Date(at).getTime() > Date.now() + 60_000 ? new Dat
 // YouTube refuses for the day waits, and the run stops (the site gives nothing more for a while).
 let made1 = 0
 if (PREVIEW) {
-  const [league_id, week_start] = PREVIEW.split(' '), { job } = await api('preview', { league_id, week_start })
+  const [league_id, week_start, only] = PREVIEW.split(' '), { job } = await api('preview', { league_id, week_start, shorts_only: only === 'shorts' })
   const made = await weekly(job)
-  log(`made ${made.video} (${clock(made.duration)}) and ${made.shorts.map(s => s.file).join(', ')}`)
+  log(`made ${made.video ? `${made.video} (${clock(made.duration)}) and ` : ''}${made.shorts.map(s => s.file).join(', ')}`)
 }
 for (; !PREVIEW;) {
 const { job } = await api('claim', { only: ONLY })
@@ -1096,7 +1102,7 @@ if (job.kind === 'upload') {
     await download(job.file, file)
     const thumb = await uprightThumb(file, job.short, job.slot)
     const at = later(job.publish_at)
-    const sid = await upload({ video: file, thumb, title: job.title, description: shortText(job.short, job.parent_youtube_id, job.bracket), tag: CONSOLES[job.console]?.tag ?? 'NHL 94' }, at)
+    const sid = await upload({ video: file, thumb, title: job.title, description: shortText(job.short, job.parent_youtube_id, job.bracket, job.standings), tag: CONSOLES[job.console]?.tag ?? 'NHL 94' }, at)
     log(`${job.short} uploaded: https://www.youtube.com/shorts/${sid}${at ? ` (public at ${at})` : ''}`)
     await rm(file, { force: true })
     await api('finish', { id: job.id, status: at ? 'scheduled' : 'public', youtube_id: sid, title: job.title, duration: job.duration })
@@ -1109,23 +1115,23 @@ if (job.kind === 'upload') {
 }
 try {
   const made = job.kind === 'series' ? await series(job) : await weekly(job)
-  log(`made ${made.video} (${clock(made.duration)})`)
+  log(made.video ? `made ${made.video} (${clock(made.duration)})` : `made ${made.shorts.length} Shorts, no weekly video`)
   const details = { title: made.title, chapters: made.chapters, duration: made.duration }
   if (!process.env.YT_REFRESH_TOKEN) {
     // (not signed in — a local test run: the video is left in its folder)
-    await api('finish', { id: job.id, status: 'failed', error: `Made (${clock(made.duration)}), not uploaded: the channel isn't connected here.`, ...details })
+    await api('finish', { id: job.id, status: 'failed', error: `Made${made.video ? ` (${clock(made.duration)})` : ''}, not uploaded: the channel isn't connected here.`, ...details })
   } else {
     // (its time a minute or more away: scheduled; else — a late render, a Make Again — public at once)
     const publishAt = later(job.publish_at)
-    let id
-    try { id = await upload(made, publishAt) } catch (err) {
+    let id = null   // (a week of Shorts only: no video of its own)
+    if (made.video) try { id = await upload(made, publishAt) } catch (err) {
       if (!err.limit) throw err
       // refused for the day: back in line (made again once there's room)
       log('not uploaded: the daily upload limit')
       await api('finish', { id: job.id, status: 'waiting' })
       break
     }
-    log(`uploaded https://www.youtube.com/watch?v=${id}${publishAt ? ` (public at ${publishAt})` : ''}`)
+    if (id) log(`uploaded https://www.youtube.com/watch?v=${id}${publishAt ? ` (public at ${publishAt})` : ''}`)
     // The week's Shorts, each scheduled for its slot (passed: public at once), linking the full video — or a series'
     // Top 10, at the series video's time, linking it and the bracket; each its own row on the site and its file kept
     // for the download. One YouTube refuses for the day keeps its file and waits for a later run; one that fails
@@ -1139,7 +1145,7 @@ try {
         const at = later(s.publish_at)
         let sid = null, error
         if (!full) {
-          try { sid = await upload({ video: s.file, thumb: await uprightThumb(s.file, s.kind, s.slot), title: s.title, description: shortText(s.kind, id, job.league?.bracket), tag: made.tag }, at) } catch (err) {
+          try { sid = await upload({ video: s.file, thumb: await uprightThumb(s.file, s.kind, s.slot), title: s.title, description: shortText(s.kind, id, job.league?.bracket, job.league?.standings), tag: made.tag }, at) } catch (err) {
             if (err.limit) full = true
             else error = err.message
           }
