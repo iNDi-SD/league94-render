@@ -7,7 +7,7 @@
   The weekly video's moving pictures: render.mjs opens this at
   960 × 540 (drawn at 2×: 1920 × 1080), calls setup(job) once, then shot(scene, game, t) for each frame:
     intro      the week's teams as a wall of logos (only two: one big logo each), the title, the wall splitting as
-               game 0's cover slides in (opaque)
+               game 0's cover slides in (opaque; two teams: parting onto nothing, laid over the first play)
     hold       a game's cover, still, with its score
     in / out   a game's cover sliding in / out (transparent around it: laid over the clips)
     end        the end screen: the wall flying back in over the last clip (transparent until it's closed), then the
@@ -17,11 +17,11 @@
   And wide: chip — a play's chip alone in the picture's top-left (see-through around it). game: { label, who }
   The Series Clips' and the Shorts' look (upright):
     play       everything around a play's picture: the two teams' colours, logos and coaches, the score, and the play's
-               words and player on the colour of the side that made it. game: { top, away, home, score, num, side, label,
-               player, replay } (away and home as a cover draws a side; score: { away, home }; num: a Top 10's countdown
-               number, in the score's place; replay: the REPLAY tag)
-    wipe       the slanted band that crosses the picture as the replay starts, in the side's colours: drawn once, in its
-               middle (render.mjs moves it). game: { who }
+               words and player over the colour of the side that made it. game: { top, away, home, score, num, side, label,
+               player, replay } (away and home as a cover draws a side; score: { away, home } — a playoff clip's, the
+               games won; num: a Top 10's countdown number, in the score's place; replay: the REPLAY tag)
+    wipe       the soft dark sweep, a glow of the side's colour in it, that crosses the picture as the replay starts:
+               drawn once, in the middle, at half its width (render.mjs widens and moves it). game: { who }
     card       a clip's end card: the site's name
 -->
 <style>
@@ -45,13 +45,17 @@
   .c2 { position: absolute; left: 56px; top: 270px; font-size: 128px; line-height: .92; color: transparent; -webkit-text-stroke: 3px #82D34A; letter-spacing: -.01em; }
   .cd { position: absolute; left: 64px; top: 410px; font-size: 26px; letter-spacing: .14em; color: #0B0910; background: #fff; padding: 6px 16px; }
 
-  /* a game's cover: the two teams meeting on a 115° slant */
-  .half { position: absolute; inset: 0; }
-  /* (the away half reaches 3 pixels under the home half: two edges that only touch leave a hairline seam) */
-  .half.a { clip-path: polygon(0 0, calc(63.2% + 3px) 0, calc(36.8% + 3px) 100%, 0 100%); }
-  .half.h { clip-path: polygon(63.2% 0, 100% 0, 100% 100%, 36.8% 100%); }
+  /* a game's cover: the two teams' colours meeting softly on a 115° slant, dark in the middle under the words (the
+     user's pick, 2026-12-30: B). Each half's colour (.col) runs past the middle, darkens on the way and fades out; its
+     logo sits above, untouched */
+  .half, .col { position: absolute; inset: 0; }
+  .col::after { content: ''; position: absolute; inset: 0; }
+  .half.a .col, .duo .t0 .col { mask-image: linear-gradient(115deg, #000 62%, #0000 80%); }
+  .half.h .col, .duo .t1 .col { mask-image: linear-gradient(115deg, #0000 32%, #0008 50%, #000 66%); }
+  .half.a .col::after { background: linear-gradient(115deg, #0B091000 28%, #0B0910b8 45%); }
+  .half.h .col::after { background: linear-gradient(115deg, #0B0910b8 55%, #0B091000 72%); }
   .half .vig { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, transparent, rgba(0,0,0,.6)); }
-  .side { position: absolute; top: 50%; width: 23%; transform: translateY(-50%); text-align: center; }
+  .side { position: absolute; z-index: 1; top: 50%; width: 23%; transform: translateY(-50%); text-align: center; }
   .half.a .side { left: 8%; } .half.h .side { right: 8%; }
   .side img, .side .abv { width: 100%; aspect-ratio: 1; object-fit: contain; display: flex; align-items: center; justify-content: center; font-size: 64px; filter: drop-shadow(0 6px 10px rgba(0,0,0,.5)); }
   .av { aspect-ratio: 1; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff;
@@ -61,7 +65,7 @@
   .tile .av { position: relative; z-index: 1; height: 62%; font-size: 44px; }
   .tile .av img { max-width: none; max-height: none; }
   .side .coach { font-size: 26px; margin-top: 10px; text-shadow: 0 2px 6px rgba(0,0,0,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mid { position: absolute; inset: 0; }
+  .mid { position: absolute; inset: 0; z-index: 1; }
   .mid .top { position: absolute; left: 0; right: 0; top: 6%; text-align: center; font-size: 14px; letter-spacing: .3em; }
   .mid .score { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; }
   .mid .big { font-size: 66px; line-height: 1; text-shadow: 0 3px 8px rgba(0,0,0,.6); white-space: nowrap; }
@@ -87,8 +91,10 @@
   .v .c1 { left: 60px; top: 356px; font-size: 96px; }
   .v .c2 { left: 60px; top: 446px; font-size: 60px; }
   .v .cd { left: 64px; top: 524px; font-size: 22px; }
-  .v .half.a { clip-path: polygon(0 0, 100% 0, 100% calc(40% + 3px), 0 calc(52% + 3px)); }
-  .v .half.h { clip-path: polygon(0 52%, 100% 40%, 100% 100%, 0 100%); }
+  .v .half.a .col, .v .duo .t0 .col { mask-image: linear-gradient(168deg, #000 56%, #0000 72%); }
+  .v .half.h .col, .v .duo .t1 .col { mask-image: linear-gradient(168deg, #0000 34%, #0008 46.4%, #000 58%); }
+  .v .half.a .col::after { background: linear-gradient(168deg, #0B091000 30%, #0B0910a8 43%); }
+  .v .half.h .col::after { background: linear-gradient(168deg, #0B0910a8 50%, #0B091000 63%); }
   .v .side { left: 0; right: 0; width: auto; transform: none; }
   .v .half.a .side { top: 152px; left: 0; } .v .half.h .side { top: 504px; right: 0; }
   .v .side img, .v .side .abv { width: 160px; margin: 0 auto; }
@@ -107,30 +113,33 @@
   .v .end .tag i { display: block; font-style: normal; }
   i { font-style: normal; } .v .dot { display: none; }
 
-  /* two teams only (a playoff series): in the wall's place each side's colour with one big logo, meeting on the covers'
-     slant — side by side, upright one above the other — and the words between the logos, which stay bright */
+  /* two teams only (a playoff series): in the wall's place each side's colour with one big logo, meeting as the covers
+     do — side by side, upright one above the other — and the words between the logos, on the dark middle */
   .wall.duo { display: block; }
-  .duo .tile { position: absolute; inset: 0; }
-  .duo .t0 { --x: 14%; --y: 50%; clip-path: polygon(0 0, calc(63.2% + 3px) 0, calc(36.8% + 3px) 100%, 0 100%); }
-  .duo .t1 { --x: 86%; --y: 50%; clip-path: polygon(63.2% 0, 100% 0, 100% 100%, 36.8% 100%); }
-  .duo .tile .in::after { background: radial-gradient(ellipse 45% 90% at var(--x) var(--y), transparent 20%, rgba(0,0,0,.5)); }
-  .duo .tile .in > * { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; }
+  .duo .tile { position: absolute; inset: 0; overflow: visible; }
+  .duo .t0 { --x: 14%; --y: 50%; }
+  .duo .t1 { --x: 86%; --y: 50%; }
+  .duo .tile .in::before, .duo .tile .in::after { display: none; }
+  .duo .col i { position: absolute; inset: 0; background: radial-gradient(ellipse 45% 90% at var(--x) var(--y), transparent 20%, rgba(0,0,0,.5)), color-mix(in srgb, var(--c) 90%, #14101c); }
+  .duo .t0 .col::after { background: linear-gradient(115deg, #0B091000 12%, #0B0910e6 31%); }
+  .duo .t1 .col::after { background: linear-gradient(115deg, #0B0910e6 69%, #0B091000 88%); }
+  .duo .tile .in > :not(.col) { z-index: 1; position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; }
   .duo .tile .in > img { width: 200px; height: 200px; max-width: none; max-height: none; }
   .duo .tile .in > .av { width: 190px; height: 190px; font-size: 96px; }
   .duo .tile .in > .abv { font-size: 72px; }
-  .duo ~ .title .shade, .duo ~ .end .shade { background: linear-gradient(90deg, rgba(11,9,16,.1) 0 20%, rgba(11,9,16,.9) 32% 68%, rgba(11,9,16,.1) 80%); }
+  .duo ~ .title .shade, .duo ~ .end .shade { background: none; }
   .duo ~ .title :is(.ck, .c1, .c2, .cd) { left: 0; right: 0; width: fit-content; margin: 0 auto; white-space: nowrap; }
   .duo ~ .title .ck { top: 142px; font-size: 16px; letter-spacing: .24em; }
   .duo ~ .title .c1 { top: 172px; font-size: 92px; }
   .duo ~ .title .c2 { top: 262px; font-size: 76px; }
-  .duo ~ .title .cd { top: 356px; }
+  .duo ~ .title .cd { top: 342px; }
   .duo ~ .end .word { font-size: 92px; }
   .duo ~ .end .word span { display: block; }
-  .v .duo .t0 { --x: 50%; --y: 19%; clip-path: polygon(0 0, 100% 0, 100% calc(40% + 3px), 0 calc(52% + 3px)); }
-  .v .duo .t1 { --x: 50%; --y: 80%; clip-path: polygon(0 52%, 100% 40%, 100% 100%, 0 100%); }
-  .v .duo .tile .in::after { background: radial-gradient(ellipse 90% 40% at var(--x) var(--y), transparent 20%, rgba(0,0,0,.5)); }
+  .v .duo .t0 { --x: 50%; --y: 19%; }
+  .v .duo .t1 { --x: 50%; --y: 80%; }
+  .v .duo .t0 .col::after { background: linear-gradient(168deg, #0B091000 20%, #0B0910e6 35%); }
+  .v .duo .t1 .col::after { background: linear-gradient(168deg, #0B0910e6 62%, #0B091000 76%); }
   .v .duo .tile .in > img { width: 230px; }
-  .v .duo ~ .title .shade, .v .duo ~ .end .shade { background: linear-gradient(180deg, rgba(11,9,16,.1) 0 24%, rgba(11,9,16,.9) 35% 64%, rgba(11,9,16,.1) 76%); }
   .v .duo ~ .title :is(.ck, .c1, .c2, .cd) { right: auto; margin: 0; }
   .v .duo ~ .title .ck { left: 64px; top: 330px; }
   .v .duo ~ .title .c1 { left: 60px; top: 356px; font-size: 96px; }
@@ -155,19 +164,18 @@
     background: linear-gradient(90deg, var(--c) 0 calc(100% - 12px), #fff calc(100% - 12px) calc(100% - 9px), var(--a) calc(100% - 9px)); }
   .chip .t span { position: relative; color: var(--ink); }
 
-  /* ── The Series Clips' and Shorts' look ── (--ac, --hc: the two teams' colours; --c, --a: the colours of the side that made the play)
-     The teams' colours split over the picture, the play's under it */
+  /* ── The Series Clips' and Shorts' look ── (--ac, --hc: the two teams' colours; --c: the colour of the side that made the play)
+     The teams' colours glow in from the sides over the picture, the play's under it, dark behind the words (the user's
+     pick, 2026-12-30) */
   .play { text-align: center; }
-  .play .teams { position: absolute; background: linear-gradient(115deg, var(--ac) 50%, var(--hc) 50.2%); }
-  .play .teams::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #0007, #0002 60%, #0006); }
+  .play .teams { position: absolute; background: linear-gradient(180deg, #0B091066, #0B091000 60%), linear-gradient(115deg, #0B091000 6%, #0B0910e6 40% 60%, #0B091000 94%), linear-gradient(115deg, var(--ac) 35%, var(--hc) 65%); }
   .play .top { position: absolute; font-size: 14px; letter-spacing: .22em; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 2px 6px #000c; }
   .play .sd { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
   .play .sd img, .play .sd .av, .play .sd .abv { width: 58px; height: 58px; object-fit: contain; font-size: 22px; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 4px 6px #0009); }
   .play .sd .nm { font-size: 16px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 2px 5px #000c; }
   .play .sc { font-size: 46px; white-space: nowrap; padding: 0 16px; text-shadow: 0 2px 3px #000, 0 4px 12px #000c; }
-  .play .made { position: absolute; overflow: hidden; background: linear-gradient(180deg, #0000 0 30%, #0009), var(--c); }
-  .play .made::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: linear-gradient(90deg, var(--a), #fff 50%, var(--a)); z-index: 1; }
-  .play .wm { position: absolute; left: 50%; top: 50%; object-fit: contain; transform: translate(-50%, -56%); opacity: .26; }
+  .play .made { position: absolute; overflow: hidden; background: linear-gradient(180deg, #0B091000 40%, #0B0910b3), linear-gradient(115deg, #0B091000 4%, #0B0910e0 36% 64%, #0B091000 96%), var(--c); }
+  .play .wm { position: absolute; left: 50%; top: 50%; object-fit: contain; transform: translate(-50%, -56%); opacity: .16; }
   .play .w { text-transform: uppercase; line-height: 1.02; white-space: nowrap; text-shadow: 0 3px 8px #000a; }
   .play .pl { display: inline-block; background: #fff; color: #0B0910; border-radius: 999px; white-space: nowrap; }
   .play .rep { position: absolute; background: #82D34A; color: #0B0910; font-size: 20px; letter-spacing: .12em; padding: 5px 14px; }
@@ -184,7 +192,8 @@
   .v .play .rep { left: 64px; top: 236px; }
   .v .play .url { left: 0; right: 0; top: 790px; font-size: 20px; }
   .wipebox { position: absolute; overflow: hidden; left: 0; top: 222px; width: 540px; height: 405px; }
-  .wipebox div { position: absolute; top: 0; bottom: 0; left: 20%; width: 60%; transform: skewX(-25deg); background: linear-gradient(90deg, transparent, var(--c) 30% 85%, #fff 85% 90%, var(--a) 90%); }
+  /* (wider than the picture: drawn at half its width, whole) */
+  .wipebox div { position: absolute; top: 0; bottom: 0; left: -10%; width: 120%; transform: scaleX(.5) skewX(-25deg); background: linear-gradient(90deg, transparent, #0B0910 28%, var(--c) 50%, #0B0910 72%, transparent); }
   .card { background: radial-gradient(ellipse at 50% 50%, #2A2339, #0B0910 75%); }
   .card .nm { position: absolute; left: 0; right: 0; top: 330px; text-align: center; font-size: 92px; line-height: .95; }
   .card .nm span { display: block; color: transparent; -webkit-text-stroke: 3px #82D34A; }
@@ -197,6 +206,10 @@
 // The timings (seconds): the intro's own moves at half the first cut's pace
 const T = { title: 1.1, split: 3.3, cover: 0.35, reveal: 0.22 }
 const S = 2
+// (two teams' opening, and every upright one, lands and leaves sooner: the user, 2026-12-30)
+const QUICK = { title: 0.2, split: 2.2 }
+const quick = () => V || duo()
+const timing = () => quick() ? { ...T, ...QUICK } : T
 const SNAP_IN = 'cubic-bezier(.15,.85,.25,1)', SNAP_OUT = 'cubic-bezier(.6,0,.85,.25)'
 // a wall for up to N teams: [N, columns, rows] — always full screen, never longer (upright: tall tiles)
 const V = innerHeight > innerWidth
@@ -222,23 +235,28 @@ function coverHtml(g) {
   // (both teams the same colour: home a shade darker so the split still shows, as the box score's card does)
   const away = g.away.color ?? '#2b2d31', home = g.home.color ?? '#2b2d31'
   const fill = { a: away, h: home.toLowerCase() === away.toLowerCase() ? `color-mix(in srgb, ${home} 70%, #000)` : home }
-  const side = (t, k) => `<div class="half ${k}" style="background:${esc(fill[k])}"><div class="vig"></div><div class="side">${logo(t)}<div class="coach">${esc(t.coach)}</div></div></div>`
+  const side = (t, k) => `<div class="half ${k}"><div class="col" style="background:${esc(fill[k])}"><div class="vig"></div></div><div class="side">${logo(t)}<div class="coach">${esc(t.coach)}</div></div></div>`
   return `<div class="layer cover">${side(g.away, 'a')}${side(g.home, 'h')}
     <div class="mid"><div class="top">${twoLines(g.top.toUpperCase())}</div><div class="score"><div class="big">${esc(g.big)}</div><div class="sm">${esc(g.sm.toUpperCase())}</div></div></div></div>`
 }
+// (two sides move apart sideways; upright, up and down)
+const across = percent => `translate${V ? 'Y' : 'X'}(${percent}%)`
 // a cover sliding in from `tIn`, held, or sliding out from `tOut` (null: not that move); upright, up and down
 function coverAnims(el, tIn, tOut) {
   const a = el.querySelector('.half.a'), h = el.querySelector('.half.h'), mid = el.querySelector('.mid')
-  const off = d => ({ transform: V ? `translateY(${d * 64}%)` : `translateX(${d * 64}%)` }), home = { transform: 'translate(0, 0)' }
+  // (a half's colour and its logo each moved, not the half: moved as one it would sit whole above or under the other,
+  // whose fade would grey its logo and name)
+  const off = d => ({ translate: V ? `0 ${d * 100}vh` : `${d * 100}vw 0` }), home = { translate: '0 0' }
+  const move = (half, ...rest) => { for (const e of half.children) at(e, ...rest) }
   if (tIn != null) {
-    at(a, [off(-1), home], tIn, T.cover, SNAP_IN)
-    at(h, [off(1), home], tIn, T.cover, SNAP_IN)
-    at(mid, [{ opacity: 0, transform: 'scale(1.15)' }, { opacity: 1, transform: 'scale(1)' }], tIn + T.cover * .6, 0.25)
+    move(a, [off(-1), home], tIn, T.cover, SNAP_IN)
+    move(h, [off(1), home], tIn, T.cover, SNAP_IN)
+    at(mid, [{ opacity: 0, transform: 'scale(1.15)' }, { opacity: 1, transform: 'scale(1)' }], tIn + T.cover * (V ? .25 : .6), 0.25)
   }
   if (tOut != null) {
     at(mid, [{ opacity: 1 }, { opacity: 0 }], tOut, 0.1, 'linear', true)
-    at(a, [home, off(-1)], tOut, T.reveal, SNAP_OUT, true)
-    at(h, [home, off(1)], tOut, T.reveal, SNAP_OUT, true)
+    move(a, [home, off(-1)], tOut, T.reveal, SNAP_OUT, true)
+    move(h, [home, off(1)], tOut, T.reveal, SNAP_OUT, true)
   }
 }
 // A play's chip: its words on the colour of the side that made it (who: as a cover draws a side; none — a post whose end
@@ -271,8 +289,8 @@ function centreByWeight(img) {
   img.style.transform = `translate(${-dx}%, ${-dy}%)`
 }
 
-// The Series Clips' look: what goes around a play's picture (no side — a post whose end is unknown: the site's dark and lime)
-const paint = who => `--c:${esc(who?.color ?? '#2A2339')};--a:${esc(who?.accent ?? '#82D34A')}`
+// The Series Clips' look: what goes around a play's picture (no side — a post whose end is unknown: the site's dark)
+const paint = who => `--c:${esc(who?.color ?? '#2A2339')}`
 function playHtml({ top, away, home, score, num, side, label, player, replay }) {
   const who = side ? { away, home }[side] : null, ac = away.color ?? '#2b2d31', hc = home.color ?? '#2b2d31'
   // (both teams the same colour: home darker so the split still shows)
@@ -288,16 +306,22 @@ function playHtml({ top, away, home, score, num, side, label, player, replay }) 
 function fitWords(root) {
   root.querySelectorAll('.fit').forEach(e => { let z = 48; e.style.fontSize = `${z}px`; while (e.scrollWidth > e.clientWidth && z > 20) e.style.fontSize = `${--z}px` })
 }
+// (two teams' opening: a long round name or matchup made smaller to stay between the logos — upright, in the safe area)
+function fitTitle(root) {
+  root.querySelectorAll('.duo ~ .title :is(.c2, .cd)').forEach(e => { let z = parseFloat(getComputedStyle(e).fontSize); while (e.offsetWidth > (V ? 412 : 340) && z > 14) e.style.fontSize = `${--z}px` })
+}
 
 // the week's teams as a full wall (spare cells: the teams again from the middle, so a logo doesn't sit beside itself);
 // only two teams (a playoff series): one big logo each
-const duo = () => job.teams.length === 2
+const duo = () => job.teams?.length === 2
+// (where a tile goes as the wall splits: off its own side; two teams, as a cover's halves)
+const away = (i, cols) => duo() ? across(i ? 100 : -100) : `translateX(${i % cols < cols / 2 ? -260 : 260}%)`
 function wallHtml(extra = '') {
   if (duo()) {
     $('#root').dataset.cols = 2
     // (both the same colour: the second a shade darker, as on a cover)
     const [a, b] = job.teams.map(t => t.color ?? '#2b2d31'), fill = [a, b.toLowerCase() === a.toLowerCase() ? `color-mix(in srgb, ${b} 70%, #000)` : b]
-    return `<div class="wall duo${extra}">${extra ? '<div class="bg"></div>' : ''}${job.teams.map((t, i) => `<div class="tile t${i}"><div class="in" style="--c:${esc(fill[i])}">${logo(t)}</div></div>`).join('')}</div>`
+    return `<div class="wall duo${extra}">${extra ? '<div class="bg"></div>' : ''}${job.teams.map((t, i) => `<div class="tile t${i}"><div class="in" style="--c:${esc(fill[i])}">${logo(t)}<div class="col"><i></i></div></div></div>`).join('')}</div>`
   }
   const teams = job.teams, [, c, r] = WALLS.find(([max]) => teams.length <= max) ?? WALLS[WALLS.length - 1], cells = c * r
   const filled = Array.from({ length: cells }, (_, i) => i < teams.length ? teams[i] : teams[(Math.floor(teams.length / 2) + i - teams.length) % teams.length])
@@ -309,11 +333,17 @@ function wallHtml(extra = '') {
 // The end screen: the wall closing in (the intro's split backwards), then the name landing; its moves are over by
 // `moves`, after which render.mjs holds the last frame
 const E = { close: 0.7, moves: 1.8, length: 10 }
+const ending = () => quick() ? { close: 0.4, moves: 1, length: E.length } : E
 
-window.setup = j => { job = j; $('#root').classList.toggle('v', V) }
 // (the Series Clips' look: the end card's moves)
 const W = { card: 0.4 }
-window.lengths = { intro: T.split + T.cover, in: T.cover, out: T.reveal, whoosh: T.split, end: E.length, endMoves: E.moves, card: W.card }
+// (lengths — landed: the opening's words are all in; still: the opening as a picture, its title landed)
+window.setup = j => {
+  job = j
+  $('#root').classList.toggle('v', V)
+  const { split } = timing()
+  window.lengths = { intro: split + (duo() ? T.reveal : T.cover), landed: 0.8, still: split - 0.5, in: T.cover, out: T.reveal, whoosh: split, end: E.length, endMoves: ending().moves, card: W.card }
+}
 
 // Draws one frame: the scene at t seconds (waits for its pictures the first time)
 window.shot = async (scene, game, t) => {
@@ -323,9 +353,10 @@ window.shot = async (scene, game, t) => {
   if (root.dataset.key !== key) {
     root.dataset.key = key
     if (scene === 'intro') {
-      root.innerHTML = `${wallHtml()}
+      // (two teams: it parts onto the first play itself — see-through, no cover)
+      root.innerHTML = `${wallHtml(duo() ? ' clear' : '')}
         <div class="title"><div class="shade"></div><div class="ck">${esc(job.league.toUpperCase())}</div><div class="c1">${esc((job.words?.[0] ?? 'Weekly').toUpperCase())}</div><div class="c2">${esc((job.words?.[1] ?? 'Highlights').toUpperCase())}</div><div class="cd">${esc(job.range.toUpperCase())}</div></div>
-        ${coverHtml(job.games[0])}`
+        ${duo() ? '' : coverHtml(job.games[0])}`
     } else if (scene === 'end') {
       root.innerHTML = `${wallHtml(' clear')}
         <div class="layer end"><div class="shade"></div><div class="name"><div class="ek">THANKS FOR WATCHING</div>
@@ -339,38 +370,42 @@ window.shot = async (scene, game, t) => {
     root.querySelectorAll('img.weigh').forEach(centreByWeight)
     await document.fonts.ready
     fitWords(root)
+    fitTitle(root)
   }
   if (scene === 'card') {
     at(root.querySelector('.card'), [{ opacity: 0 }, { opacity: 1 }], 0, 0.25, 'linear')
     at(root.querySelector('.card .nm'), [{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], 0, W.card, SNAP_IN)
   } else if (scene === 'intro') {
-    const tiles = [...root.querySelectorAll('.tile')], cols = +root.dataset.cols
+    const tiles = [...root.querySelectorAll('.tile')], cols = +root.dataset.cols, { title, split } = timing(), slow = quick() ? 1 : S
     tiles.forEach((tile, i) => {
-      if (duo()) {
-        // (the two colours meet from either side, then each logo pops)
-        at(tile.firstElementChild, [{ transform: `translateX(${i ? 100 : -100}%)` }, { transform: 'translateX(0)' }], 0, 0.4, SNAP_IN)
-        at(tile.firstElementChild.firstElementChild, [{ scale: .2, rotate: '-8deg', opacity: 0 }, { scale: 1, rotate: '0deg', opacity: 1 }], 0.3 + i * 0.15, 0.45, 'cubic-bezier(.2,1.4,.4,1)')
-      } else at(tile.firstElementChild, [{ transform: 'scale(.2) rotate(-8deg)', opacity: 0 }, { transform: 'scale(1) rotate(0)', opacity: 1 }], i * 0.84 / Math.max(1, tiles.length - 1), 0.32 * S, 'cubic-bezier(.2,1.4,.4,1)')
-      at(tile, [{ transform: 'translateX(0)' }, { transform: `translateX(${i % cols < cols / 2 ? -260 : 260}%)` }], T.split, T.cover, SNAP_OUT, true)
+      // (two teams: each colour comes in from its side with its logo on it, as a cover does)
+      if (duo()) at(tile.firstElementChild, [{ transform: across(i ? 100 : -100) }, { transform: across(0) }], 0, T.cover, SNAP_IN)
+      else at(tile.firstElementChild, [{ transform: 'scale(.2) rotate(-8deg)', opacity: 0 }, { transform: 'scale(1) rotate(0)', opacity: 1 }], i * (quick() ? 0.25 : 0.84) / Math.max(1, tiles.length - 1), 0.32 * slow, 'cubic-bezier(.2,1.4,.4,1)')
+      at(tile, [{ transform: 'none' }, { transform: away(i, cols) }], split, duo() ? T.reveal : T.cover, SNAP_OUT, true)
     })
-    const q = s => root.querySelector(s), ia = (el, f, off, dur, e) => at(el, f, T.title + off * S, dur * S, e)
+    const q = s => root.querySelector(s), ia = (el, f, off, dur, e) => at(el, f, title + off * slow, dur * slow, e)
+    // (the big words from either side; two teams, whose colours do that: in place, as a cover's score)
+    const from = x => ({ opacity: 0, transform: duo() ? 'scale(1.15)' : `translateX(${x}%)` }), landed = { opacity: 1, transform: 'none' }
     ia(q('.shade'), [{ opacity: 0 }, { opacity: 1 }], -0.1, 0.2, 'linear')
-    ia(q('.c1'), [{ opacity: 0, transform: 'translateX(-40%)' }, { opacity: 1, transform: 'translateX(0)' }], 0, 0.24, SNAP_IN)
-    ia(q('.c2'), [{ opacity: 0, transform: 'translateX(40%)' }, { opacity: 1, transform: 'translateX(0)' }], 0.08, 0.24, SNAP_IN)
+    ia(q('.c1'), [from(-40), landed], 0, 0.24, SNAP_IN)
+    ia(q('.c2'), [from(40), landed], 0.08, 0.24, SNAP_IN)
     ia(q('.ck'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'translateY(0)' }], 0.2, 0.2)
     ia(q('.cd'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], 0.3, 0.18, SNAP_IN)
-    at(q('.title'), [{ opacity: 1 }, { opacity: 0 }], T.split - 0.02, 0.15, 'linear', true)
-    coverAnims(q('.cover'), T.split, null)
+    at(q('.title'), [{ opacity: 1 }, { opacity: 0 }], split - 0.02, 0.15, 'linear', true)
+    if (duo()) at(q('.bg'), [{ opacity: 1 }, { opacity: 0 }], split, 0.01, 'linear', true)
+    else coverAnims(q('.cover'), split, null)
   } else if (scene === 'end') {
-    const q = s => root.querySelector(s), cols = +root.dataset.cols
+    const q = s => root.querySelector(s), cols = +root.dataset.cols, { close } = ending()
+    // (the words' starts, seconds after the wall closes)
+    const word = (el, f, off, dur, e) => at(el, f, close + off * (quick() ? 0.4 : 1), dur * (quick() ? 0.7 : 1), e)
     root.querySelectorAll('.tile').forEach((tile, i) =>
-      at(tile, [{ transform: `translateX(${i % cols < cols / 2 ? -260 : 260}%)` }, { transform: 'translateX(0)' }], 0, E.close, SNAP_IN))
-    at(q('.wall .bg'), [{ opacity: 0 }, { opacity: 1 }], 0, E.close, 'linear')
-    at(q('.end'), [{ opacity: 0 }, { opacity: 1 }], E.close, 0.2, 'linear')
-    at(q('.ek'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'translateY(0)' }], 0.8, 0.3)
-    at(q('.word'), [{ opacity: 0, transform: 'scale(1.15)' }, { opacity: 1, transform: 'scale(1)' }], 0.85, 0.45, SNAP_IN)
-    at(q('.url'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], 1.2, 0.35, SNAP_IN)
-    at(q('.tag'), [{ opacity: 0 }, { opacity: 1 }], 1.4, 0.3)
+      at(tile, [{ transform: away(i, cols) }, { transform: 'none' }], 0, close, SNAP_IN))
+    at(q('.wall .bg'), [{ opacity: 0 }, { opacity: 1 }], 0, close, 'linear')
+    word(q('.end'), [{ opacity: 0 }, { opacity: 1 }], 0, 0.2, 'linear')
+    word(q('.ek'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'translateY(0)' }], 0.1, 0.3)
+    word(q('.word'), [{ opacity: 0, transform: 'scale(1.15)' }, { opacity: 1, transform: 'scale(1)' }], 0.15, 0.45, SNAP_IN)
+    word(q('.url'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], 0.5, 0.35, SNAP_IN)
+    word(q('.tag'), [{ opacity: 0 }, { opacity: 1 }], 0.7, 0.3)
   } else if (scene === 'in') coverAnims(root.querySelector('.cover'), 0, null)
   else if (scene === 'out') coverAnims(root.querySelector('.cover'), null, 0)
   anims.forEach(a => { a.pause(); a.currentTime = t * 1000 })
